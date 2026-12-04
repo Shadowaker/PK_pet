@@ -8,3 +8,6 @@ dependencies:
   waveshare/qmi8658: "^1.0.1"
   # Waveshare 01_factory/main/idf_component.yml (^4.1.0)
   espressif/button: "^4.1.0"
+  # Waveshare ESP-IDF-5.5.1/05_lvgl_example/main/idf_component.yml
+  lvgl/lvgl: "^9.3.0"
+  espressif/esp_lvgl_port: "^2.6.0"

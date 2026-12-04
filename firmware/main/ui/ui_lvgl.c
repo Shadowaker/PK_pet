@@ -1,0 +1,64 @@
+#include "ui_lvgl.h"
+#include "board_display.h"
+#include "board_pins.h"
+#include "board_touch.h"
+
+#include "esp_log.h"
+#include "esp_lvgl_port.h"
+
+static const char *TAG = "ui_lvgl";
+
+/* Partial draw buffers: 40 lines each, double buffered, in internal DMA RAM
+ * (Waveshare 05_lvgl_example uses 50 lines, double, buff_dma). */
+#define DRAW_BUF_LINES 40
+
+static lv_display_t *s_disp;
+static lv_indev_t *s_touch;
+
+esp_err_t ui_lvgl_init(void)
+{
+    lvgl_port_cfg_t port_cfg = ESP_LVGL_PORT_INIT_CONFIG();
+    port_cfg.task_affinity = 0; /* core 0 = UI (PLAN.md architecture rules) */
+    ESP_ERROR_CHECK(lvgl_port_init(&port_cfg));
+
+    /* Display setup as in Waveshare 05_lvgl_example/main/main.c:215-237 */
+    const lvgl_port_display_cfg_t disp_cfg = {
+        .io_handle = board_display_io(),
+        .panel_handle = board_display_panel(),
+        .buffer_size = BOARD_LCD_H_RES * DRAW_BUF_LINES,
+        .double_buffer = true,
+        .hres = BOARD_LCD_H_RES,
+        .vres = BOARD_LCD_V_RES,
+        .monochrome = false,
+        .color_format = LV_COLOR_FORMAT_RGB565,
+        .rotation = { .swap_xy = false, .mirror_x = false, .mirror_y = false },
+        .flags = { .buff_dma = true, .swap_bytes = true },
+    };
+    s_disp = lvgl_port_add_disp(&disp_cfg);
+    if (s_disp == NULL) {
+        ESP_LOGE(TAG, "add display failed");
+        return ESP_FAIL;
+    }
+
+    const lvgl_port_touch_cfg_t touch_cfg = {
+        .disp = s_disp,
+        .handle = board_touch_handle(),
+    };
+    s_touch = lvgl_port_add_touch(&touch_cfg);
+    if (s_touch == NULL) {
+        ESP_LOGE(TAG, "add touch failed");
+        return ESP_FAIL;
+    }
+    ESP_LOGI(TAG, "LVGL %d.%d.%d ready", lv_version_major(), lv_version_minor(), lv_version_patch());
+    return ESP_OK;
+}
+
+lv_display_t *ui_lvgl_display(void)
+{
+    return s_disp;
+}
+
+lv_indev_t *ui_lvgl_touch(void)
+{
+    return s_touch;
+}
