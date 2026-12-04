@@ -44,7 +44,13 @@ static void on_button(board_btn_id_t id, board_btn_event_t ev, void *ctx)
         }
         return;
     }
-    if (!power_screen_is_on() || game_service_is_running()) {
+    if (!power_screen_is_on()) {
+        if (ev == BOARD_BTN_EV_CLICK) {
+            pet_service_post(PET_EV_ACTIVITY);   /* wakes the screen if it went off by itself */
+        }
+        return;
+    }
+    if (game_service_is_running()) {
         return;
     }
     static bool held[BOARD_BTN_ID_COUNT];
@@ -85,6 +91,10 @@ static void on_motion(motion_event_t e)
     }
     if (e == MOTION_LYING_FLAT) {
         pet_service_post(PET_EV_LYING_FLAT);
+        return;
+    }
+    if (e == MOTION_MOVED) {
+        pet_service_post(PET_EV_ACTIVITY);       /* keeps the screen awake / wakes it */
         return;
     }
     if (!power_screen_is_on()) {

@@ -12,6 +12,8 @@ typedef struct {
     int food, fun, energy, clean, health;   /* 0..100 */
     int poop;
     bool asleep;
+    int battery;            /* percent, < 0 = unknown */
+    bool charging;
 } ui_stats_data_t;
 
 typedef void (*ui_stats_closed_cb_t)(void);

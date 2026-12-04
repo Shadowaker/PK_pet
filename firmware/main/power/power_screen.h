@@ -16,3 +16,6 @@ bool power_screen_is_on(void);
  * default until one is saved. */
 void power_screen_set_brightness(int percent);
 int power_screen_get_brightness(void);
+
+/* Dimmed = a quarter of the set brightness (at least 5 %); not saved. */
+void power_screen_dim(bool dim);

@@ -107,12 +107,18 @@ motion_event_t motion_feed(motion_det_t *m, const float acc[3], const float gyro
     } else if (gmag > MOTION_ROCK_MAX_DPS) {
         m->rock_axis_sign = 0; /* too wild to be rocking */
     }
+
+    /* --- moved: any clear turning, rate-limited (only if nothing more specific fired) */
+    if (gmag > MOTION_MOVED_DPS && (m->last_moved_ms == 0 || t_ms - m->last_moved_ms >= MOTION_MOVED_GAP_MS)) {
+        m->last_moved_ms = t_ms ? t_ms : 1;
+        return MOTION_MOVED;
+    }
     return MOTION_NONE;
 }
 
 const char *motion_event_name(motion_event_t e)
 {
     static const char *const names[] = { "none", "shake", "upside-down", "right-side-up", "rocking", "bored",
-                                         "lying-flat" };
+                                         "lying-flat", "moved" };
     return (unsigned)e < sizeof(names) / sizeof(names[0]) ? names[e] : "?";
 }

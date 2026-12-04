@@ -71,6 +71,15 @@ void power_screen_set_brightness(int percent)
     ESP_LOGI(TAG, "brightness %u%%", s_brightness);
 }
 
+void power_screen_dim(bool dim)
+{
+    if (!s_on) {
+        return;
+    }
+    const int low = s_brightness / 4 < 5 ? 5 : s_brightness / 4;
+    board_display_set_brightness((uint8_t)(dim ? low : s_brightness));
+}
+
 int power_screen_get_brightness(void)
 {
     return s_brightness;

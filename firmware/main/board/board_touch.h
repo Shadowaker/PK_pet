@@ -16,5 +16,10 @@ bool board_touch_read(uint16_t *x, uint16_t *y);
 /* Block until the touch interrupt fires or timeout_ms passes. Returns true on interrupt. */
 bool board_touch_wait(uint32_t timeout_ms);
 
-/* Number of touch interrupts seen since boot (diagnostics). */
+/* Number of touch interrupts seen since boot. Keeps counting while the screen is off, so it
+ * can wake the screen on a tap. */
 uint32_t board_touch_irq_count(void);
+
+/* Call after another component (esp_lvgl_port) installed its own touch interrupt handler:
+ * our counter runs first, then that handler, unchanged. */
+esp_err_t board_touch_chain_irq(void);

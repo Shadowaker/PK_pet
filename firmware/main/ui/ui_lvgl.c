@@ -97,6 +97,7 @@ esp_err_t ui_lvgl_init(void)
         ESP_LOGE(TAG, "add touch failed");
         return ESP_FAIL;
     }
+    ESP_ERROR_CHECK(board_touch_chain_irq());   /* tap-to-wake keeps working while LVGL is paused */
 #ifdef CONFIG_PET_UI_STATS
     /* LVGL objects are touched here before any screen exists; the port task is not drawing yet. */
     if (lvgl_port_lock(0)) {

@@ -24,6 +24,8 @@
 #define MOTION_FLAT_G         0.8f    /* screen facing up: accel Z above this ... */
 #define MOTION_FLAT_RESET_G   0.6f    /* ... until it drops below this (hysteresis) */
 #define MOTION_FLAT_MS        (3u * 60u * 1000u)
+#define MOTION_MOVED_DPS      40.0f   /* turning faster than this = being picked up / carried */
+#define MOTION_MOVED_GAP_MS   1000    /* at most one "moved" event per second */
 
 typedef enum {
     MOTION_NONE,
@@ -33,6 +35,7 @@ typedef enum {
     MOTION_ROCKING,
     MOTION_BORED,
     MOTION_LYING_FLAT,      /* screen up, without a break, for MOTION_FLAT_MS (once per period) */
+    MOTION_MOVED,           /* picked up or carried (for waking the screen; lowest priority) */
 } motion_event_t;
 
 typedef struct {
@@ -50,6 +53,7 @@ typedef struct {
     bool bored_sent;
     uint32_t flat_since_ms;         /* 0 = not lying flat */
     bool flat_sent;
+    uint32_t last_moved_ms;
     bool started;
 } motion_det_t;
 

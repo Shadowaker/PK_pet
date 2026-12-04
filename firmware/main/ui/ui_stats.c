@@ -10,7 +10,7 @@
 
 enum { ROWS = 5 };
 
-static lv_obj_t *s_panel, *s_title, *s_sub, *s_bar[ROWS], *s_val[ROWS], *s_poop;
+static lv_obj_t *s_panel, *s_title, *s_sub, *s_bar[ROWS], *s_val[ROWS], *s_poop, *s_batt;
 static ui_stats_closed_cb_t s_on_closed;
 
 static void on_click(lv_event_t *e)
@@ -71,6 +71,8 @@ void ui_stats_create(ui_stats_closed_cb_t on_closed)
         s_val[i] = label(s_panel, &lv_font_montserrat_14, TEXT);
         lv_obj_set_pos(s_val[i], 196, y);
     }
+    s_batt = label(s_panel, &lv_font_montserrat_14, DIM);
+    lv_obj_align(s_batt, LV_ALIGN_TOP_RIGHT, -8, 12);
     s_poop = label(s_panel, &lv_font_montserrat_14, 0xFFA94D);
     lv_obj_align(s_poop, LV_ALIGN_BOTTOM_MID, 0, -10);
 }
@@ -101,6 +103,12 @@ void ui_stats_show(const ui_stats_data_t *d)
     } else {
         lv_label_set_text(s_poop, d->asleep ? "sleeping..." : "");
     }
+    if (d->battery >= 0) {
+        lv_label_set_text_fmt(s_batt, "%s%d%%", d->charging ? LV_SYMBOL_CHARGE : "", d->battery);
+    } else {
+        lv_label_set_text(s_batt, "");
+    }
+    lv_obj_align(s_batt, LV_ALIGN_TOP_RIGHT, -8, 12);
     lv_obj_set_hidden(s_panel, false);
     lv_obj_move_foreground(s_panel);
 }

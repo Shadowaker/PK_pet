@@ -7,6 +7,9 @@
 #include "game_service.h"
 #include "input_motion.h"
 #include "ui_face.h"
+#include "ui_status.h"
+#include "board_battery.h"
+#include "board_touch.h"
 #include "ui_settings.h"
 #include "net_time.h"
 #include "net_wifi.h"
@@ -41,6 +44,12 @@ static const char *TAG = "pet";
 #define SNORE_EVERY_MS   25000           /* a snore now and then while asleep (screen on) */
 #define CALL_EVERY_MS    (20 * 60 * 1000) /* attention call repeat while still needy */
 #define BURP_PCT         30              /* chance of a burp after eating */
+#define DIM_AFTER_MS     30000           /* no use for this long: dim the screen ... */
+#define OFF_AFTER_MS     120000          /* ... and this long: Mochi dozes off, screen off */
+#define BATT_EVERY_MS    30000
+#define BATT_ICON_BELOW  20              /* battery icon on the face at/below this % (or charging) */
+#define BATT_LOW         15              /* low-battery reaction at/below this % */
+#define BATT_NAG_MS      (10 * 60 * 1000)
 #define TOAST_MS         2000
 #define POKE_WINDOW_MS   6000            /* this many pokes within the window annoys it */
 #define POKE_ANNOYED     5
@@ -65,6 +74,14 @@ static uint32_t s_next_blend_ms;         /* one-off blend time for the next mood
 static int64_t s_last_snore_us;
 static int64_t s_boot_us;                /* when the service started: uptime already simulated */
 static bool s_caught_up;                 /* catch-up done (at boot or at the first clock sync) */
+static int64_t s_activity_us;            /* last time the owner did something */
+static uint32_t s_touch_irqs;            /* touch interrupt count last seen */
+static bool s_dimmed;
+static bool s_auto_off;                  /* screen went off by itself: a tap or movement wakes it */
+static int s_batt_pct = -1;              /* smoothed; -1 = not read yet */
+static float s_batt_v;
+static bool s_charging;
+static int64_t s_last_batt_us, s_last_batt_nag_us;
 static int64_t s_last_call_us;
 static pet_mood_t s_last_call_mood = (pet_mood_t)-1;
 static int64_t s_pokes_us[POKE_ANNOYED];   /* times of the last pokes (ring) */
@@ -139,6 +156,8 @@ static void mark_dirty(void)
         s_dirty_since_us = esp_timer_get_time();
     }
 }
+
+static void activity(void);
 
 /* ------------------------------------------------------------------ face */
 
@@ -231,6 +250,8 @@ static void fill_stats(ui_stats_data_t *d)
     d->health = (int)s_pet.health;
     d->poop = s_pet.poop_count;
     d->asleep = s_pet.is_asleep;
+    d->battery = s_batt_pct;
+    d->charging = s_charging;
 }
 
 static void show_stats(void)
@@ -274,6 +295,19 @@ static bool close_overlays(void)
 
 static void toggle_menu(void)
 {
+    /* PLUS / swipe up on an open stats or settings panel closes it (like BOOT) */
+    bool panel = false;
+    if (ui_lock("menu")) {
+        panel = ui_stats_is_open() || ui_settings_is_open();
+        ui_lock_release();
+    }
+    if (panel) {
+        close_overlays();
+        if (net_wifi_state() == NET_SETUP_MODE) {
+            net_wifi_setup_stop();
+        }
+        return;
+    }
     if (ui_lock("menu")) {
         if (ui_menu_is_open()) {
             ui_menu_close();
@@ -403,10 +437,14 @@ static void screen_button(void)
             vTaskDelay(pdMS_TO_TICKS(DOZE_CLOSE_MS + 400));
         }
         s_dark = true;
+        s_dimmed = false;
         power_screen_set(false);
         audio_set_alerts_only(true);   /* dark: only the warning may sound */
     } else {
         power_screen_set(true);              /* eyes still closed (or the egg) */
+        s_auto_off = false;
+        s_dimmed = false;
+        s_activity_us = esp_timer_get_time();
         audio_set_alerts_only(false);
         vTaskDelay(pdMS_TO_TICKS(WAKE_PAUSE_MS));
         s_dark = false;
@@ -569,7 +607,16 @@ static void game_over(int score)
 static void handle(pet_event_t ev, int arg)
 {
     ESP_LOGD(TAG, "event %d (arg %d)", (int)ev, arg);
+    if (ev != PET_EV_NET_STATE && ev != PET_EV_TIME_SYNCED && ev != PET_EV_GAME_OVER && ev != PET_EV_BORED &&
+        ev != PET_EV_LYING_FLAT && ev != PET_EV_BTN_PWR) {
+        activity();               /* the owner did something */
+    }
     switch (ev) {
+    case PET_EV_ACTIVITY:
+        if (!power_screen_is_on() && s_auto_off) {
+            screen_button();      /* picked up / button while off by itself: wake */
+        }
+        break;
     case PET_EV_BTN_PWR:
         screen_button();
         break;
@@ -732,6 +779,84 @@ static void sounds_of_life(int64_t now_us)
     }
 }
 
+/* ------------------------------------------------------------------ power */
+
+static void activity(void)
+{
+    s_activity_us = esp_timer_get_time();
+    if (s_dimmed && power_screen_is_on()) {
+        power_screen_dim(false);
+        s_dimmed = false;
+    }
+}
+
+/* Dim after DIM_AFTER_MS, doze off + screen off after OFF_AFTER_MS of no use. While the screen is
+ * off by itself, a tap wakes it (touch interrupts keep counting). A PWR-off stays off until PWR. */
+static void power_tick(int64_t now_us)
+{
+    const uint32_t irqs = board_touch_irq_count();
+    const bool touched = irqs != s_touch_irqs;
+    s_touch_irqs = irqs;
+
+    if (!power_screen_is_on()) {
+        if (s_auto_off && touched) {
+            ESP_LOGI(TAG, "tap: screen on");
+            screen_button();
+        }
+        return;
+    }
+    if (touched) {
+        activity();
+    }
+    if (game_service_is_running() || net_wifi_state() == NET_SETUP_MODE) {
+        s_activity_us = now_us;   /* never dim during a game or the Wi-Fi setup */
+        return;
+    }
+    const int64_t idle_ms = (now_us - s_activity_us) / 1000;
+    if (idle_ms >= OFF_AFTER_MS) {
+        ESP_LOGI(TAG, "idle: screen off");
+        screen_button();          /* Mochi dozes off, screen goes dark */
+        s_auto_off = true;
+    } else if (idle_ms >= DIM_AFTER_MS && !s_dimmed) {
+        power_screen_dim(true);
+        s_dimmed = true;
+    }
+}
+
+/* Battery every BATT_EVERY_MS: smoothed %, icon on the face, low-battery reaction. */
+static void battery_tick(int64_t now_us)
+{
+    if (s_last_batt_us != 0 && now_us - s_last_batt_us < (int64_t)BATT_EVERY_MS * 1000) {
+        return;
+    }
+    s_last_batt_us = now_us;
+    float v;
+    if (board_battery_voltage(&v) != ESP_OK) {
+        return;
+    }
+    s_batt_v = s_batt_pct < 0 ? v : s_batt_v * 0.7f + v * 0.3f;   /* smooth the ADC noise */
+    s_charging = board_battery_is_charging();
+    const int pct = board_battery_percent(s_batt_v);
+    if (pct != s_batt_pct) {
+        ESP_LOGI(TAG, "battery %.2f V -> %d %%%s", s_batt_v, pct, s_charging ? ", charging" : "");
+    }
+    s_batt_pct = pct;
+    if (ui_lock("battery icon")) {
+        ui_status_battery(s_batt_pct, s_charging, BATT_ICON_BELOW);
+        ui_lock_release();
+    }
+    if (!s_charging && s_batt_pct <= BATT_LOW && s_pet.stage != PET_STAGE_EGG &&
+        (s_last_batt_nag_us == 0 || now_us - s_last_batt_nag_us >= (int64_t)BATT_NAG_MS * 1000)) {
+        s_last_batt_nag_us = now_us;
+        ESP_LOGW(TAG, "battery low");
+        if (power_screen_is_on()) {
+            react_for(UI_EXPR_SLEEPY, 4000);
+            toast("Battery low... charge me!");
+        }
+        audio_play(SFX_ALERT);   /* the warning also sounds with the screen off */
+    }
+}
+
 static void tick(void)
 {
     const int64_t now_us = esp_timer_get_time();
@@ -761,6 +886,8 @@ static void tick(void)
         lvgl_port_unlock();
     }
     sounds_of_life(now_us);
+    power_tick(now_us);
+    battery_tick(now_us);
     if (s_dirty_since_us >= 0 && now_us - s_dirty_since_us >= (int64_t)SAVE_DELAY_MS * 1000) {
         save();
     } else if (now_us - s_last_save_us >= (int64_t)SAVE_EVERY_MS * 1000) {
@@ -819,6 +946,7 @@ static void on_settings(ui_settings_action_t action, int value)
 esp_err_t pet_service_start(void)
 {
     s_boot_us = esp_timer_get_time();
+    s_activity_us = s_boot_us;
     if (load()) {
         ESP_LOGI(TAG, "loaded %s from flash", s_pet.name);
         time_t now;
@@ -850,6 +978,7 @@ esp_err_t pet_service_start(void)
         ui_menu_create(on_menu);
         ui_stats_create(NULL);
         ui_settings_create(on_settings);
+        ui_status_create();
         lvgl_port_unlock();
     }
     log_stats();

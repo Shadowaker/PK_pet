@@ -6,13 +6,13 @@
 
 static motion_det_t m;
 static uint32_t now;
-static int seen[MOTION_LYING_FLAT + 1];
+static int seen[MOTION_MOVED + 1];
 
 void setUp(void)
 {
     motion_init(&m);
     now = 1000;
-    for (int i = 0; i <= MOTION_LYING_FLAT; i++) {
+    for (int i = 0; i <= MOTION_MOVED; i++) {
         seen[i] = 0;
     }
 }
@@ -138,6 +138,16 @@ static void test_tilted_on_a_stand_is_not_flat(void)
     TEST_ASSERT_EQUAL(0, seen[MOTION_LYING_FLAT]);
 }
 
+static void test_picking_up_is_moved_rate_limited(void)
+{
+    rest_upright(500);
+    TEST_ASSERT_EQUAL(0, seen[MOTION_MOVED]);
+    for (uint32_t t = 0; t < 1500; t += DT) {          /* lifted: turning at 70 deg/s */
+        feed(0.0f, -1.0f, 0.0f, 70.0f, 0.0f, 0.0f);
+    }
+    TEST_ASSERT_EQUAL(2, seen[MOTION_MOVED]);           /* at 0 s and 1 s */
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -151,5 +161,6 @@ int main(void)
     RUN_TEST(test_lying_flat_once_after_three_minutes);
     RUN_TEST(test_picking_it_up_restarts_the_flat_count);
     RUN_TEST(test_tilted_on_a_stand_is_not_flat);
+    RUN_TEST(test_picking_up_is_moved_rate_limited);
     return UNITY_END();
 }

@@ -29,6 +29,7 @@ idf_component_register(
          "net/net_portal.c"
          "net/net_time.c"
          "ui/ui_settings.c"
+         "ui/ui_status.c"
          "game/snack_game.c"
          "ui/ui_game.c"
          "hw_test/hw_test.c"

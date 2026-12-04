@@ -60,6 +60,28 @@ esp_err_t board_touch_init(void)
     return ESP_OK;
 }
 
+static esp_lcd_touch_interrupt_callback_t s_chained;
+
+static void IRAM_ATTR chained_isr(esp_lcd_touch_handle_t tp)
+{
+    s_irq_count++;
+    if (s_chained != NULL) {
+        s_chained(tp);
+    }
+}
+
+esp_err_t board_touch_chain_irq(void)
+{
+    if (s_tp == NULL) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    s_chained = s_tp->config.interrupt_callback;   /* e.g. esp_lvgl_port's, keeps its user_data */
+    if (s_chained == chained_isr) {
+        return ESP_OK;
+    }
+    return esp_lcd_touch_register_interrupt_callback_with_data(s_tp, chained_isr, s_tp->config.user_data);
+}
+
 esp_lcd_touch_handle_t board_touch_handle(void)
 {
     return s_tp;

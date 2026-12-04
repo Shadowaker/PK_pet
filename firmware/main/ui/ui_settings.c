@@ -107,8 +107,9 @@ void ui_settings_create(ui_settings_cb_t cb)
     s_main = page();
     lv_obj_t *t = label(s_main, &lv_font_montserrat_20, TEXT, "Settings");
     lv_obj_set_pos(t, 12, 8);
-    lv_obj_t *x = button(s_main, "Done", BTN, TEXT, 62, 28);
-    lv_obj_set_pos(x, 168, 6);
+    lv_obj_t *x = button(s_main, "Done", ACCENT, 0x15171F, 76, 32);
+    lv_obj_set_pos(x, 156, 4);
+    lv_obj_set_ext_click_area(x, 10);   /* easier to hit than it looks */
     lv_obj_add_event_cb(x, on_close, LV_EVENT_CLICKED, NULL);
 
     lv_obj_t *l = label(s_main, &lv_font_montserrat_14, DIM, "Wi-Fi");
