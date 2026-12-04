@@ -11,7 +11,8 @@ idf_component_register(
          "ui/ui_face.c"
          "ui/ui_demo.c"
          "hw_test/hw_test.c"
-    INCLUDE_DIRS "." "board" "ui" "pet" "hw_test"
+         "power/power_screen.c"
+    INCLUDE_DIRS "." "board" "ui" "pet" "hw_test" "power"
     PRIV_REQUIRES esp_driver_i2c esp_driver_gpio esp_driver_spi esp_driver_ledc esp_driver_i2s
                   esp_lcd esp_adc esp_timer
 )

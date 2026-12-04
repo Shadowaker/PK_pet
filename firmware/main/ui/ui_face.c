@@ -330,7 +330,7 @@ void ui_face_create(lv_obj_t *parent)
         s_face.zzz[i] = lv_label_create(parent);
         lv_label_set_text(s_face.zzz[i], "z");
         lv_obj_set_style_text_font(s_face.zzz[i], zf[i], 0);
-        lv_obj_set_style_text_color(s_face.zzz[i], lv_color_hex(PET_COLOR_BODY_DARK), 0);
+        lv_obj_set_style_text_color(s_face.zzz[i], lv_color_hex(PET_COLOR_ZZZ), 0);
         lv_obj_set_hidden(s_face.zzz[i], true);
     }
 

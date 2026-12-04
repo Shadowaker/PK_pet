@@ -7,17 +7,30 @@
 
 #include "board_audio.h"
 #include "board_battery.h"
+#include "board_buttons.h"
 #include "board_display.h"
 #include "board_i2c.h"
 #include "board_imu.h"
 #include "board_pins.h"
 #include "board_touch.h"
 #include "hw_test.h"
+#include "power_screen.h"
 #include "ui_demo.h"
 #include "ui_face.h"
 #include "ui_lvgl.h"
 
 static const char *TAG = "main";
+
+#define SCREEN_BRIGHTNESS 80
+
+/* Button events (button timer task: keep short, never block). Phase 4 moves this into input/. */
+static void on_button(board_btn_id_t id, board_btn_event_t ev, void *ctx)
+{
+    (void)ctx;
+    if (id == BOARD_BTN_ID_PWR && ev == BOARD_BTN_EV_CLICK) {
+        power_screen_toggle();
+    }
+}
 
 #ifdef CONFIG_PET_HW_TEST
 #define HW_TEST_ALWAYS true
@@ -70,6 +83,7 @@ void app_main(void)
     ui_face_set_expression((ui_expr_t)CONFIG_PET_UI_START_EXPR);
     ui_demo_start(); /* Phase 2: tap to cycle expressions */
     lvgl_port_unlock();
-    board_display_set_brightness(80);
-    ESP_LOGI(TAG, "face up");
+    ESP_ERROR_CHECK(power_screen_init(SCREEN_BRIGHTNESS));
+    ESP_ERROR_CHECK(board_buttons_init(on_button, NULL));
+    ESP_LOGI(TAG, "face up (PWR button: screen off/on)");
 }
