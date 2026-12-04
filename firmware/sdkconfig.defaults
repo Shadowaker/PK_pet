@@ -14,3 +14,6 @@ CONFIG_SPIRAM_USE_MALLOC=y
 
 # Logs over the native USB port as well as UART0
 CONFIG_ESP_CONSOLE_SECONDARY_USB_SERIAL_JTAG=y
+
+# esp_codec_dev on the new i2c_master driver (Waveshare 01_factory/sdkconfig.defaults)
+CONFIG_CODEC_I2C_BACKWARD_COMPATIBLE=n

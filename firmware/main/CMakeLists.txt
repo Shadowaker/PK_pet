@@ -3,8 +3,9 @@ idf_component_register(
          "board/board_i2c.c"
          "board/board_display.c"
          "board/board_touch.c"
+         "board/board_audio.c"
          "hw_test/hw_test.c"
     INCLUDE_DIRS "." "board" "hw_test"
-    PRIV_REQUIRES esp_driver_i2c esp_driver_gpio esp_driver_spi esp_driver_ledc esp_lcd
+    PRIV_REQUIRES esp_driver_i2c esp_driver_gpio esp_driver_spi esp_driver_ledc esp_driver_i2s esp_lcd
 )
 target_compile_options(${COMPONENT_LIB} PRIVATE -Wall -Wextra -Werror)

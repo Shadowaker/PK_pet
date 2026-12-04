@@ -1,6 +1,7 @@
 /* Monster Pet — init order and task startup only. */
 #include "esp_log.h"
 
+#include "board_audio.h"
 #include "board_display.h"
 #include "board_i2c.h"
 #include "board_touch.h"
@@ -21,5 +22,12 @@ void app_main(void)
     }
 
     ESP_ERROR_CHECK(board_touch_init());
+
+    ESP_ERROR_CHECK(board_audio_init());
+    hw_test_beep();
+    if (hw_test_mic_meter_start() != ESP_OK) {
+        ESP_LOGE(TAG, "mic meter not started");
+    }
+
     hw_test_touch();
 }

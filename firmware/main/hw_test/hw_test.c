@@ -1,7 +1,11 @@
 #include "hw_test.h"
+#include "board_audio.h"
 #include "board_display.h"
 #include "board_touch.h"
 #include "board_pins.h"
+
+#include <math.h>
+#include <stdlib.h>
 
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -129,4 +133,106 @@ void hw_test_touch(void)
         }
         was_down = down;
     }
+}
+
+/* ------------------------------------------------------------------ audio */
+
+#define BEEP_MS      250
+#define BEEP_VOLUME  50
+
+esp_err_t hw_test_beep(void)
+{
+    const int n = BOARD_AUDIO_SAMPLE_RATE * BEEP_MS / 1000;
+    int16_t *pcm = heap_caps_malloc(n * sizeof(int16_t), MALLOC_CAP_INTERNAL);
+    if (pcm == NULL) {
+        return ESP_ERR_NO_MEM;
+    }
+    const float freqs[] = { 523.25f, 659.25f, 783.99f }; /* C5, E5, G5 */
+    esp_err_t err = board_audio_set_volume(BEEP_VOLUME);
+    for (size_t f = 0; f < sizeof(freqs) / sizeof(freqs[0]) && err == ESP_OK; f++) {
+        for (int i = 0; i < n; i++) {
+            /* 10 ms fade in/out so the beeps don't click */
+            float env = 1.0f;
+            const int fade = BOARD_AUDIO_SAMPLE_RATE / 100;
+            if (i < fade) {
+                env = (float)i / fade;
+            } else if (i > n - fade) {
+                env = (float)(n - i) / fade;
+            }
+            pcm[i] = (int16_t)(12000.0f * env * sinf(2.0f * (float)M_PI * freqs[f] * i / BOARD_AUDIO_SAMPLE_RATE));
+        }
+        ESP_LOGI(TAG, "beep %.0f Hz", freqs[f]);
+        err = board_audio_write(pcm, n * sizeof(int16_t));
+    }
+    heap_caps_free(pcm);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "beep failed");
+    }
+    return err;
+}
+
+#define METER_CHUNK   (BOARD_AUDIO_SAMPLE_RATE / 10)   /* 100 ms of samples */
+#define METER_Y0      208
+#define METER_H       24
+#define METER_MIN_DB  (-70.0f)
+
+static void draw_meter(float dbfs)
+{
+    static DMA_ATTR uint16_t row[BOARD_LCD_H_RES * METER_H];
+    float frac = (dbfs - METER_MIN_DB) / -METER_MIN_DB;
+    if (frac < 0.0f) {
+        frac = 0.0f;
+    } else if (frac > 1.0f) {
+        frac = 1.0f;
+    }
+    const int w = (int)(frac * BOARD_LCD_H_RES);
+    const uint16_t on = board_display_rgb565(0, 220, 0);
+    const uint16_t off = board_display_rgb565(0, 0, 0);
+    for (int y = 0; y < METER_H; y++) {
+        for (int x = 0; x < BOARD_LCD_H_RES; x++) {
+            row[y * BOARD_LCD_H_RES + x] = x < w ? on : off;
+        }
+    }
+    board_display_draw_blocking(0, METER_Y0, BOARD_LCD_H_RES, METER_Y0 + METER_H, row);
+}
+
+static void mic_meter_task(void *arg)
+{
+    (void)arg;
+    int16_t *buf = heap_caps_malloc(METER_CHUNK * sizeof(int16_t), MALLOC_CAP_INTERNAL);
+    if (buf == NULL) {
+        ESP_LOGE(TAG, "mic meter: no memory");
+        vTaskDelete(NULL);
+        return;
+    }
+    int tick = 0;
+    for (;;) {
+        if (board_audio_read(buf, METER_CHUNK * sizeof(int16_t)) != ESP_OK) {
+            ESP_LOGE(TAG, "mic read failed");
+            vTaskDelay(pdMS_TO_TICKS(500));
+            continue;
+        }
+        double sum = 0;
+        int peak = 0;
+        for (int i = 0; i < METER_CHUNK; i++) {
+            const int v = buf[i];
+            sum += (double)v * v;
+            if (abs(v) > peak) {
+                peak = abs(v);
+            }
+        }
+        const float rms = (float)sqrt(sum / METER_CHUNK);
+        const float dbfs = rms > 0.5f ? 20.0f * log10f(rms / 32768.0f) : -96.0f;
+        draw_meter(dbfs);
+        if (++tick % 5 == 0) {
+            ESP_LOGI(TAG, "mic level %6.1f dBFS  peak %5d", dbfs, peak);
+        }
+    }
+}
+
+esp_err_t hw_test_mic_meter_start(void)
+{
+    /* Core 1: audio side (PLAN.md architecture rules). */
+    BaseType_t ok = xTaskCreatePinnedToCore(mic_meter_task, "mic_meter", 4096, NULL, 5, NULL, 1);
+    return ok == pdPASS ? ESP_OK : ESP_ERR_NO_MEM;
 }

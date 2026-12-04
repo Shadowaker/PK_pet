@@ -9,3 +9,9 @@ esp_err_t hw_test_display(void);
 
 /* Runs forever: draws a magenta dot under the finger and logs press/move/release. */
 void hw_test_touch(void);
+
+/* Three rising beeps on the speaker. Needs board_audio_init(). */
+esp_err_t hw_test_beep(void);
+
+/* Start a task that shows the mic level as a bar in the bottom band and logs it. */
+esp_err_t hw_test_mic_meter_start(void);

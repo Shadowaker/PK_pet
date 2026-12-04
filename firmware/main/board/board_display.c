@@ -23,6 +23,7 @@ static const char *TAG = "board_display";
 static esp_lcd_panel_io_handle_t s_io;
 static esp_lcd_panel_handle_t s_panel;
 static SemaphoreHandle_t s_draw_done;
+static SemaphoreHandle_t s_draw_lock; /* one blocking draw at a time (several test tasks draw) */
 static uint8_t s_brightness;
 
 static bool on_color_trans_done(esp_lcd_panel_io_handle_t io, esp_lcd_panel_io_event_data_t *edata,
@@ -76,7 +77,8 @@ esp_err_t board_display_init(void)
     ESP_ERROR_CHECK(spi_bus_initialize(BOARD_LCD_SPI_HOST, &bus, SPI_DMA_CH_AUTO));
 
     s_draw_done = xSemaphoreCreateBinary();
-    if (s_draw_done == NULL) {
+    s_draw_lock = xSemaphoreCreateMutex();
+    if (s_draw_done == NULL || s_draw_lock == NULL) {
         return ESP_ERR_NO_MEM;
     }
 
@@ -150,13 +152,12 @@ esp_err_t board_display_draw_blocking(int x0, int y0, int x1, int y1, const uint
     if (s_panel == NULL) {
         return ESP_ERR_INVALID_STATE;
     }
+    xSemaphoreTake(s_draw_lock, portMAX_DELAY);
     esp_err_t err = esp_lcd_panel_draw_bitmap(s_panel, x0, y0, x1, y1, pixels);
-    if (err != ESP_OK) {
-        return err;
-    }
-    if (xSemaphoreTake(s_draw_done, pdMS_TO_TICKS(1000)) != pdTRUE) {
+    if (err == ESP_OK && xSemaphoreTake(s_draw_done, pdMS_TO_TICKS(1000)) != pdTRUE) {
         ESP_LOGE(TAG, "draw timeout");
-        return ESP_ERR_TIMEOUT;
+        err = ESP_ERR_TIMEOUT;
     }
-    return ESP_OK;
+    xSemaphoreGive(s_draw_lock);
+    return err;
 }
