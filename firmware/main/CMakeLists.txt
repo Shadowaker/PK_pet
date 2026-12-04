@@ -10,10 +10,13 @@ idf_component_register(
          "ui/ui_lvgl.c"
          "ui/ui_face.c"
          "ui/ui_demo.c"
+         "ui/ui_toast.c"
+         "pet/pet.c"
+         "app/pet_service.c"
          "hw_test/hw_test.c"
          "power/power_screen.c"
-    INCLUDE_DIRS "." "board" "ui" "pet" "hw_test" "power"
+    INCLUDE_DIRS "." "board" "ui" "pet" "hw_test" "power" "app"
     PRIV_REQUIRES esp_driver_i2c esp_driver_gpio esp_driver_spi esp_driver_ledc esp_driver_i2s
-                  esp_lcd esp_adc esp_timer
+                  esp_lcd esp_adc esp_timer nvs_flash
 )
 target_compile_options(${COMPONENT_LIB} PRIVATE -Wall -Wextra -Werror)

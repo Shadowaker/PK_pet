@@ -17,7 +17,7 @@ menu "Monster Pet"
 
     config PET_UI_START_EXPR
         int "Expression shown at start (0 = NEUTRAL; index into ui_expr_t)"
-        range 0 12
+        range 0 13
         default 0
         help
             For testing on the board, e.g. 7 = DIZZY to measure frame times.

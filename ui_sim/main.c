@@ -5,6 +5,8 @@
  *   --expr NAME    start in an expression (HAPPY, SAD, ...)
  *   --demo         change to the next expression every 1.5 s (UI time)
  *   --touch X,Y    a finger held at X,Y from 200 ms on (headless only)
+ *   --toast TEXT   show a toast message (\n = new line)
+ *   --egg P        egg hatching progress 0..1 (with --expr EGG)
  *   ui_sim                                     live SDL window (needs libsdl2-dev at build time)
  */
 #include <stdbool.h>
@@ -16,6 +18,7 @@
 #include "png_write.h"
 #include "ui_demo.h"
 #include "ui_face.h"
+#include "ui_toast.h"
 
 #define SCREEN_W 240
 #define SCREEN_H 240
@@ -28,6 +31,8 @@ static uint16_t s_draw_buf[SCREEN_W * SCREEN_H];
 static uint32_t s_now_ms;                       /* simulated clock: deterministic screenshots */
 static int s_start_expr = -1;
 static int s_touch_x = -1, s_touch_y = -1;
+static char s_toast[160];
+static float s_egg = 0.0f;
 
 static void fake_finger_read(lv_indev_t *indev, lv_indev_data_t *data)
 {
@@ -55,6 +60,10 @@ static void face_start(void)
     }
     if (s_demo) {
         lv_timer_create(demo_next, DEMO_STEP_MS, NULL);
+    }
+    ui_face_set_egg_progress(s_egg);
+    if (s_toast[0] != '\0') {
+        ui_toast_show(s_toast, 60000);
     }
 }
 
@@ -178,10 +187,24 @@ int main(int argc, char **argv)
                 fprintf(stderr, "ui_sim: --touch wants X,Y\n");
                 return 2;
             }
+        } else if (strcmp(argv[i], "--toast") == 0 && i + 1 < argc) {
+            const char *in = argv[++i];
+            size_t o = 0;
+            for (; *in != '\0' && o + 1 < sizeof(s_toast); in++) {
+                if (in[0] == '\\' && in[1] == 'n') {
+                    s_toast[o++] = '\n';
+                    in++;
+                } else {
+                    s_toast[o++] = *in;
+                }
+            }
+            s_toast[o] = '\0';
+        } else if (strcmp(argv[i], "--egg") == 0 && i + 1 < argc) {
+            s_egg = strtof(argv[++i], NULL);
         } else if (strcmp(argv[i], "--demo") == 0) {
             s_demo = true;
         } else {
-            fprintf(stderr, "usage: %s [--screenshot out.png] [--ms N] [--every N] [--expr NAME] [--demo] [--touch X,Y]\n", argv[0]);
+            fprintf(stderr, "usage: %s [--screenshot out.png] [--ms N] [--every N] [--expr NAME] [--demo] [--touch X,Y] [--toast TEXT] [--egg P]\n", argv[0]);
             return 2;
         }
     }

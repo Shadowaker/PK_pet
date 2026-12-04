@@ -39,6 +39,7 @@ add_executable(ui_sim
     png_write.c
     ${FW_MAIN}/ui/ui_face.c
     ${FW_MAIN}/ui/ui_demo.c
+    ${FW_MAIN}/ui/ui_toast.c
 )
 target_include_directories(ui_sim PRIVATE ${FW_MAIN}/ui ${FW_MAIN}/pet)
 target_link_libraries(ui_sim PRIVATE lvgl m)

@@ -3,6 +3,7 @@
 
 #include <math.h>
 #include <stdbool.h>
+#include <stdlib.h>
 
 /* ------------------------------------------------------------------ geometry (240x240 screen)
  * Offsets are from the centre of the body. */
@@ -51,6 +52,16 @@
 #define BREATH_AMP_PX     3
 #define SPIRAL_DEG_PER_S  360
 #define ZZZ_PERIOD_MS     2400
+#define EGG_W             124
+#define EGG_H             156
+#define EGG_Y             (-6)              /* from screen centre */
+#define EGG_WOBBLE_MS     420               /* one side-to-side wiggle */
+#define EGG_WOBBLE_PX     5
+#define EGG_GAP_MAX_MS    4000              /* time between wiggles, early egg */
+#define EGG_GAP_MIN_MS    900               /* ... about to hatch */
+#define EGG_SHELL         0xFFF1D0
+#define EGG_SHELL_EDGE    0xE3C98F
+#define EGG_CRACK         0x8A6A3A
 
 /* ------------------------------------------------------------------ expressions */
 enum {
@@ -61,6 +72,7 @@ enum {
     EX_TEAR    = 1 << 4,   /* tear under the left eye */
     EX_DROOL   = 1 << 5,   /* drool at the mouth corner */
     EX_TALK    = 1 << 6,   /* mouth opening animated */
+    EX_EGG     = 1 << 7,   /* no face: the egg */
 };
 enum {
     IDLE_BLINK = 1 << 0,
@@ -97,12 +109,13 @@ static const expr_params_t k_expr[UI_EXPR_COUNT] = {
     [UI_EXPR_SICK]      = { 0.35f, -8, 1.00f, 0.90f,  3,-0.35f, 0.00f, 0.0f, 0xB4CC9C, EX_SWEAT,           IDLE_BLINK },
     [UI_EXPR_TALKING]   = { 0.00f,  0, 1.00f, 1.00f,  0, 0.50f, 0.30f, 0.8f, B,        EX_TALK,            IDLE_BLINK | IDLE_LOOK },
     [UI_EXPR_LISTENING] = { 0.00f,  0, 1.08f, 1.05f, -6, 0.30f, 0.15f, 0.8f, B,        0,                  IDLE_BLINK },
+    [UI_EXPR_EGG]       = { 1.00f,  0, 1.00f, 1.00f,  0, 0.30f, 0.00f, 0.0f, B,        EX_EGG,             0 },
 };
 #undef B
 
 static const char *const k_expr_name[UI_EXPR_COUNT] = {
     "NEUTRAL", "HAPPY", "SAD", "HUNGRY", "SLEEPY", "ASLEEP", "ANGRY",
-    "DIZZY", "SURPRISED", "LOVE", "SICK", "TALKING", "LISTENING",
+    "DIZZY", "SURPRISED", "LOVE", "SICK", "TALKING", "LISTENING", "EGG",
 };
 
 /* ------------------------------------------------------------------ objects and state */
@@ -127,6 +140,9 @@ static struct {
     lv_obj_t *tongue;
     lv_obj_t *sweat, *tear, *drool;
     lv_obj_t *zzz[3];
+    lv_obj_t *egg, *egg_shadow, *crack[2];
+    float egg_progress;
+    uint32_t egg_wobble_start, egg_next_wobble;
 
     ui_expr_t expr;
     expr_params_t from, to, cur;
@@ -290,6 +306,127 @@ static void eye_create(eye_t *e, lv_obj_t *body, int dx)
     lv_obj_set_hidden(e->shut, true);
 }
 
+/* Zig-zag crack lines across the shell (points relative to the egg). */
+static const lv_point_precise_t k_crack1[] = { { 22, 78 }, { 38, 68 }, { 50, 82 }, { 64, 70 }, { 76, 84 }, { 90, 72 } };
+static const lv_point_precise_t k_crack2[] = { { 62, 70 }, { 70, 56 }, { 82, 62 }, { 92, 48 }, { 104, 58 }, { 112, 74 } };
+
+/* Egg curve, v = -1 (top) .. 1 (bottom): half-width = sqrt(1 - v^2) * (1 + EGG_SKEW * v),
+ * normalised so the widest point is 1. Wider below the middle, narrower on top. */
+#define EGG_SKEW  0.22f
+#define EGG_RIM   4.0f      /* outline width, px */
+#define EGG_SS    4         /* supersampling per axis */
+
+static float egg_halfwidth(float v)
+{
+    if (v <= -1.0f || v >= 1.0f) {
+        return 0.0f;
+    }
+    /* widest at v = (sqrt(1 + 8 k^2) - 1) / (4 k) for this curve; precomputed peak for EGG_SKEW */
+    static float peak;
+    if (peak == 0.0f) {
+        for (float t = -1.0f; t <= 1.0f; t += 0.001f) {
+            const float w = sqrtf(1.0f - t * t) * (1.0f + EGG_SKEW * t);
+            if (w > peak) {
+                peak = w;
+            }
+        }
+    }
+    return sqrtf(1.0f - v * v) * (1.0f + EGG_SKEW * v) / peak;
+}
+
+static void egg_render(lv_obj_t *canvas)
+{
+    const int w = EGG_W + 8, h = EGG_H + 8;
+    /* Large block: on the board this lands in PSRAM (SPIRAM_USE_MALLOC). Kept for the app's life. */
+    lv_color32_t *buf = malloc((size_t)w * h * sizeof(lv_color32_t));
+    /* Half-widths per sub-row (outer shell and inner edge of the rim): the curve only depends on y. */
+    float *half = malloc((size_t)h * EGG_SS * 2 * sizeof(float));
+    if (buf == NULL || half == NULL) {
+        free(buf);
+        free(half);
+        return;
+    }
+    const float cx = w / 2.0f, cy = h / 2.0f;
+    const float hw = EGG_W / 2.0f, hh = EGG_H / 2.0f;
+    for (int r = 0; r < h * EGG_SS; r++) {
+        const float y = (r + 0.5f) / EGG_SS;
+        half[r * 2] = egg_halfwidth((y - cy) / hh) * hw;
+        half[r * 2 + 1] = egg_halfwidth((y - cy) / (hh - EGG_RIM)) * (hw - EGG_RIM);
+    }
+    const lv_color32_t shell = lv_color32_make((EGG_SHELL >> 16) & 0xFF, (EGG_SHELL >> 8) & 0xFF, EGG_SHELL & 0xFF, 255);
+    const lv_color32_t edge = lv_color32_make((EGG_SHELL_EDGE >> 16) & 0xFF, (EGG_SHELL_EDGE >> 8) & 0xFF,
+                                              EGG_SHELL_EDGE & 0xFF, 255);
+    for (int py = 0; py < h; py++) {
+        for (int px = 0; px < w; px++) {
+            int outer = 0, inner = 0;
+            for (int sy = 0; sy < EGG_SS; sy++) {
+                const float *hr = &half[(py * EGG_SS + sy) * 2];
+                for (int sx = 0; sx < EGG_SS; sx++) {
+                    const float dx = fabsf(px + (sx + 0.5f) / EGG_SS - cx);
+                    if (dx <= hr[0]) {
+                        outer++;
+                        inner += dx <= hr[1];
+                    }
+                }
+            }
+            lv_color32_t c = { 0 };
+            if (outer > 0) {
+                const float t = (float)inner / outer;   /* 1 = shell, 0 = rim */
+                c.red = (uint8_t)lroundf(edge.red + (shell.red - edge.red) * t);
+                c.green = (uint8_t)lroundf(edge.green + (shell.green - edge.green) * t);
+                c.blue = (uint8_t)lroundf(edge.blue + (shell.blue - edge.blue) * t);
+                c.alpha = (uint8_t)(outer * 255 / (EGG_SS * EGG_SS));
+            }
+            buf[py * w + px] = c;
+        }
+    }
+    free(half);
+    lv_canvas_set_buffer(canvas, buf, w, h, LV_COLOR_FORMAT_ARGB8888);
+}
+
+static void egg_create(lv_obj_t *parent)
+{
+    s_face.egg_shadow = shape(parent, EGG_W - 24, 16, 0x08090C);
+    lv_obj_align(s_face.egg_shadow, LV_ALIGN_CENTER, 0, EGG_Y + EGG_H / 2 + 4);
+    lv_obj_set_hidden(s_face.egg_shadow, true);
+
+    /* Container (no background) holding the egg: moving it wobbles everything together. */
+    s_face.egg = lv_obj_create(parent);
+    lv_obj_remove_style_all(s_face.egg);
+    lv_obj_set_size(s_face.egg, EGG_W + 8, EGG_H + 8);
+    lv_obj_set_scrollable(s_face.egg, false);
+    lv_obj_set_clickable(s_face.egg, false);
+    lv_obj_align(s_face.egg, LV_ALIGN_CENTER, 0, EGG_Y);
+    lv_obj_set_hidden(s_face.egg, true);
+
+    /* Shell: a real egg curve rendered once into a canvas (LVGL radii only make stadiums). */
+    lv_obj_t *canvas = lv_canvas_create(s_face.egg);
+    egg_render(canvas);
+    lv_obj_set_pos(canvas, 0, 0);
+
+    /* Mint spots: Mochi's colour showing through */
+    static const struct { int x, y, d; } spots[] = { { 40, 38, 20 }, { 80, 100, 30 }, { 30, 116, 14 } };
+    for (size_t i = 0; i < sizeof(spots) / sizeof(spots[0]); i++) {
+        lv_obj_t *sp = shape(s_face.egg, spots[i].d, spots[i].d, PET_COLOR_BODY);
+        lv_obj_set_pos(sp, spots[i].x, spots[i].y);
+    }
+
+    const lv_point_precise_t *pts[2] = { k_crack1, k_crack2 };
+    for (int i = 0; i < 2; i++) {
+        s_face.crack[i] = lv_line_create(s_face.egg);
+        lv_line_set_points(s_face.crack[i], pts[i], 6);
+        lv_obj_set_style_line_color(s_face.crack[i], lv_color_hex(EGG_CRACK), 0);
+        lv_obj_set_style_line_width(s_face.crack[i], 3, 0);
+        lv_obj_set_style_line_rounded(s_face.crack[i], true, 0);
+        lv_obj_set_hidden(s_face.crack[i], true);
+    }
+}
+
+void ui_face_set_egg_progress(float progress)
+{
+    s_face.egg_progress = progress < 0.0f ? 0.0f : (progress > 1.0f ? 1.0f : progress);
+}
+
 void ui_face_create(lv_obj_t *parent)
 {
     s_face.screen = parent;
@@ -333,6 +470,8 @@ void ui_face_create(lv_obj_t *parent)
         lv_obj_set_style_text_color(s_face.zzz[i], lv_color_hex(PET_COLOR_ZZZ), 0);
         lv_obj_set_hidden(s_face.zzz[i], true);
     }
+
+    egg_create(parent);
 
     s_face.expr = UI_EXPR_NEUTRAL;
     s_face.cur = s_face.from = s_face.to = k_expr[UI_EXPR_NEUTRAL];
@@ -719,12 +858,47 @@ static void draw_body(const expr_params_t *p, uint32_t now)
     }
 }
 
+/* Egg mode: hides the creature, shows the egg. Returns true while the egg is shown. */
+static bool draw_egg(const expr_params_t *p, uint32_t now)
+{
+    const bool egg = p->extras & EX_EGG;
+    set_hidden(s_face.egg, !egg);
+    set_hidden(s_face.egg_shadow, !egg);
+    set_hidden(s_face.body, egg);
+    if (!egg) {
+        return false;
+    }
+    for (int i = 0; i < 3; i++) {
+        set_hidden(s_face.zzz[i], true);
+    }
+    set_hidden(s_face.crack[0], s_face.egg_progress < 0.5f);
+    set_hidden(s_face.crack[1], s_face.egg_progress < 0.8f);
+
+    /* Wiggle now and then, more often close to hatching: shift left-right-left-centre. */
+    if ((int32_t)(now - s_face.egg_next_wobble) >= 0) {
+        s_face.egg_wobble_start = now;
+        const int32_t gap = EGG_GAP_MAX_MS - (int32_t)((EGG_GAP_MAX_MS - EGG_GAP_MIN_MS) * s_face.egg_progress);
+        s_face.egg_next_wobble = now + EGG_WOBBLE_MS + (uint32_t)rnd_range(gap / 2, gap);
+    }
+    int dx = 0;
+    const uint32_t t = now - s_face.egg_wobble_start;
+    if (t < EGG_WOBBLE_MS) {
+        const int32_t deg = (int32_t)(t * 720 / EGG_WOBBLE_MS);    /* two swings */
+        dx = (int)(lv_trigo_sin((int16_t)(deg % 360)) * EGG_WOBBLE_PX / 32767);
+    }
+    align(s_face.egg, LV_ALIGN_CENTER, dx, EGG_Y);
+    return true;
+}
+
 static void ui_face_tick(lv_timer_t *timer)
 {
     (void)timer;
     const uint32_t now = lv_tick_get();
     update_params(now);
     const expr_params_t *p = &s_face.cur;
+    if (draw_egg(p, now)) {
+        return;
+    }
     const float blink = update_blink(now, p->idle & IDLE_BLINK);
     update_look(now, p->idle & IDLE_LOOK);
 

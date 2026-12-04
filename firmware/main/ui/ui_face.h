@@ -21,6 +21,7 @@ typedef enum {
     UI_EXPR_SICK,
     UI_EXPR_TALKING,
     UI_EXPR_LISTENING,
+    UI_EXPR_EGG,         /* not a face: an unhatched egg that wobbles and cracks */
     UI_EXPR_COUNT,
 } ui_expr_t;
 
@@ -37,3 +38,6 @@ void ui_face_set_expression(ui_expr_t expr);
 ui_expr_t ui_face_get_expression(void);
 
 const char *ui_face_expr_name(ui_expr_t expr);
+
+/* How far the egg is towards hatching, 0..1 (cracks appear from 0.5). Only shows in UI_EXPR_EGG. */
+void ui_face_set_egg_progress(float progress);

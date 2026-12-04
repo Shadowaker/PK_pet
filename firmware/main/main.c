@@ -2,6 +2,7 @@
 #include "driver/gpio.h"
 #include "esp_log.h"
 #include "esp_random.h"
+#include "nvs_flash.h"
 #include "esp_lvgl_port.h"
 #include "sdkconfig.h"
 
@@ -14,8 +15,8 @@
 #include "board_pins.h"
 #include "board_touch.h"
 #include "hw_test.h"
+#include "pet_service.h"
 #include "power_screen.h"
-#include "ui_demo.h"
 #include "ui_face.h"
 #include "ui_lvgl.h"
 
@@ -23,13 +24,54 @@ static const char *TAG = "main";
 
 #define SCREEN_BRIGHTNESS 80
 
-/* Button events (button timer task: keep short, never block). Phase 4 moves this into input/. */
+/* Button events (button timer task: keep short, never block). Phase 4 replaces this with
+ * input/ and an action menu; until then:
+ *   PWR click: screen off/on   PLUS click: feed   PLUS long: sleep/wake
+ *   BOOT click: play           BOOT long: clean   PLUS + BOOT held together: new egg
+ *   (PLUS/BOOT ignored while the screen is off) */
 static void on_button(board_btn_id_t id, board_btn_event_t ev, void *ctx)
 {
     (void)ctx;
-    if (id == BOARD_BTN_ID_PWR && ev == BOARD_BTN_EV_CLICK) {
-        power_screen_toggle();
+    if (id == BOARD_BTN_ID_PWR) {
+        if (ev == BOARD_BTN_EV_CLICK) {
+            power_screen_toggle();
+        }
+        return;
     }
+    if (!power_screen_is_on()) {
+        return;
+    }
+    /* Track PLUS and BOOT being held: holding both (long press) starts a new egg. */
+    static bool held[BOARD_BTN_ID_COUNT];
+    if (ev == BOARD_BTN_EV_DOWN || ev == BOARD_BTN_EV_UP) {
+        held[id] = ev == BOARD_BTN_EV_DOWN;
+        return;
+    }
+    if (ev == BOARD_BTN_EV_LONG_PRESS && held[BOARD_BTN_ID_PLUS] && held[BOARD_BTN_ID_BOOT]) {
+        pet_service_post(PET_EV_NEW_EGG);
+        return;
+    }
+    if (id == BOARD_BTN_ID_PLUS && ev == BOARD_BTN_EV_CLICK) {
+        pet_service_post(PET_EV_FEED);
+    } else if (id == BOARD_BTN_ID_PLUS && ev == BOARD_BTN_EV_LONG_PRESS) {
+        pet_service_post(PET_EV_SLEEP_TOGGLE);
+    } else if (id == BOARD_BTN_ID_BOOT && ev == BOARD_BTN_EV_CLICK) {
+        pet_service_post(PET_EV_PLAY);
+    } else if (id == BOARD_BTN_ID_BOOT && ev == BOARD_BTN_EV_LONG_PRESS) {
+        pet_service_post(PET_EV_CLEAN);
+    }
+}
+
+static void nvs_init(void)
+{
+    esp_err_t err = nvs_flash_init();
+    if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        /* Standard ESP-IDF recovery: only the "nvs" partition is erased (saved pet is lost). */
+        ESP_LOGW(TAG, "NVS unusable (%s): erasing the nvs partition", esp_err_to_name(err));
+        ESP_ERROR_CHECK(nvs_flash_erase());
+        err = nvs_flash_init();
+    }
+    ESP_ERROR_CHECK(err);
 }
 
 #ifdef CONFIG_PET_HW_TEST
@@ -59,6 +101,7 @@ void app_main(void)
 
     /* First: hold the battery power latch so the board stays on when running from battery. */
     ESP_ERROR_CHECK(board_battery_init());
+    nvs_init();
     const bool hw_test = HW_TEST_ALWAYS || plus_held_at_boot();
 
     ESP_ERROR_CHECK(board_i2c_init());
@@ -81,9 +124,9 @@ void app_main(void)
     ui_face_seed(esp_random());
     ui_face_create(lv_screen_active());
     ui_face_set_expression((ui_expr_t)CONFIG_PET_UI_START_EXPR);
-    ui_demo_start(); /* Phase 2: tap to cycle expressions */
     lvgl_port_unlock();
     ESP_ERROR_CHECK(power_screen_init(SCREEN_BRIGHTNESS));
+    ESP_ERROR_CHECK(pet_service_start());
     ESP_ERROR_CHECK(board_buttons_init(on_button, NULL));
-    ESP_LOGI(TAG, "face up (PWR button: screen off/on)");
+    ESP_LOGI(TAG, "pet running");
 }
