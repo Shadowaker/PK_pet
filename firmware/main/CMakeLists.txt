@@ -11,11 +11,15 @@ idf_component_register(
          "ui/ui_face.c"
          "ui/ui_demo.c"
          "ui/ui_toast.c"
+         "ui/ui_menu.c"
+         "ui/ui_stats.c"
+         "input/gesture.c"
+         "input/input_touch.c"
          "pet/pet.c"
          "app/pet_service.c"
          "hw_test/hw_test.c"
          "power/power_screen.c"
-    INCLUDE_DIRS "." "board" "ui" "pet" "hw_test" "power" "app"
+    INCLUDE_DIRS "." "board" "ui" "pet" "hw_test" "power" "app" "input"
     PRIV_REQUIRES esp_driver_i2c esp_driver_gpio esp_driver_spi esp_driver_ledc esp_driver_i2s
                   esp_lcd esp_adc esp_timer nvs_flash
 )

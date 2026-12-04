@@ -7,6 +7,7 @@
  *   --touch X,Y    a finger held at X,Y from 200 ms on (headless only)
  *   --toast TEXT   show a toast message (\n = new line)
  *   --egg P        egg hatching progress 0..1 (with --expr EGG)
+ *   --menu / --stats   open the action menu / the stats panel (sample data)
  *   ui_sim                                     live SDL window (needs libsdl2-dev at build time)
  */
 #include <stdbool.h>
@@ -19,6 +20,8 @@
 #include "ui_demo.h"
 #include "ui_face.h"
 #include "ui_toast.h"
+#include "ui_menu.h"
+#include "ui_stats.h"
 
 #define SCREEN_W 240
 #define SCREEN_H 240
@@ -33,6 +36,12 @@ static int s_start_expr = -1;
 static int s_touch_x = -1, s_touch_y = -1;
 static char s_toast[160];
 static float s_egg = 0.0f;
+static bool s_menu, s_stats;
+
+static void sim_menu_cb(ui_menu_item_t item)
+{
+    printf("ui_sim: menu item %d\n", (int)item);
+}
 
 static void fake_finger_read(lv_indev_t *indev, lv_indev_data_t *data)
 {
@@ -62,6 +71,15 @@ static void face_start(void)
         lv_timer_create(demo_next, DEMO_STEP_MS, NULL);
     }
     ui_face_set_egg_progress(s_egg);
+    ui_menu_create(sim_menu_cb);
+    ui_stats_create(NULL);
+    if (s_menu) {
+        ui_menu_open(false);
+    }
+    if (s_stats) {
+        const ui_stats_data_t d = { "Mochi", "BABY", "HUNGRY", 135, 21, 64, 55, 38, 92, 1, false };
+        ui_stats_show(&d);
+    }
     if (s_toast[0] != '\0') {
         ui_toast_show(s_toast, 60000);
     }
@@ -201,10 +219,14 @@ int main(int argc, char **argv)
             s_toast[o] = '\0';
         } else if (strcmp(argv[i], "--egg") == 0 && i + 1 < argc) {
             s_egg = strtof(argv[++i], NULL);
+        } else if (strcmp(argv[i], "--menu") == 0) {
+            s_menu = true;
+        } else if (strcmp(argv[i], "--stats") == 0) {
+            s_stats = true;
         } else if (strcmp(argv[i], "--demo") == 0) {
             s_demo = true;
         } else {
-            fprintf(stderr, "usage: %s [--screenshot out.png] [--ms N] [--every N] [--expr NAME] [--demo] [--touch X,Y] [--toast TEXT] [--egg P]\n", argv[0]);
+            fprintf(stderr, "usage: %s [--screenshot out.png] [--ms N] [--every N] [--expr NAME] [--demo] [--touch X,Y] [--toast TEXT] [--egg P] [--menu] [--stats]\n", argv[0]);
             return 2;
         }
     }

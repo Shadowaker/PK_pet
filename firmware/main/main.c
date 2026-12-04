@@ -15,6 +15,7 @@
 #include "board_pins.h"
 #include "board_touch.h"
 #include "hw_test.h"
+#include "input_touch.h"
 #include "pet_service.h"
 #include "power_screen.h"
 #include "ui_face.h"
@@ -24,11 +25,9 @@ static const char *TAG = "main";
 
 #define SCREEN_BRIGHTNESS 80
 
-/* Button events (button timer task: keep short, never block). Phase 4 replaces this with
- * input/ and an action menu; until then:
- *   PWR click: screen off/on   PLUS click: feed   PLUS long: sleep/wake
- *   BOOT click: play           BOOT long: clean   PLUS + BOOT held together: new egg
- *   (PLUS/BOOT ignored while the screen is off) */
+/* Buttons (button timer task: keep short, never block):
+ *   PWR click: screen off/on      PLUS click: open/close the menu      BOOT click: back (close)
+ *   PLUS + BOOT held together: new egg.   PLUS/BOOT are ignored while the screen is off. */
 static void on_button(board_btn_id_t id, board_btn_event_t ev, void *ctx)
 {
     (void)ctx;
@@ -41,7 +40,6 @@ static void on_button(board_btn_id_t id, board_btn_event_t ev, void *ctx)
     if (!power_screen_is_on()) {
         return;
     }
-    /* Track PLUS and BOOT being held: holding both (long press) starts a new egg. */
     static bool held[BOARD_BTN_ID_COUNT];
     if (ev == BOARD_BTN_EV_DOWN || ev == BOARD_BTN_EV_UP) {
         held[id] = ev == BOARD_BTN_EV_DOWN;
@@ -49,16 +47,24 @@ static void on_button(board_btn_id_t id, board_btn_event_t ev, void *ctx)
     }
     if (ev == BOARD_BTN_EV_LONG_PRESS && held[BOARD_BTN_ID_PLUS] && held[BOARD_BTN_ID_BOOT]) {
         pet_service_post(PET_EV_NEW_EGG);
-        return;
-    }
-    if (id == BOARD_BTN_ID_PLUS && ev == BOARD_BTN_EV_CLICK) {
-        pet_service_post(PET_EV_FEED);
-    } else if (id == BOARD_BTN_ID_PLUS && ev == BOARD_BTN_EV_LONG_PRESS) {
-        pet_service_post(PET_EV_SLEEP_TOGGLE);
+    } else if (id == BOARD_BTN_ID_PLUS && ev == BOARD_BTN_EV_CLICK) {
+        pet_service_post(PET_EV_BTN_PLUS);
     } else if (id == BOARD_BTN_ID_BOOT && ev == BOARD_BTN_EV_CLICK) {
-        pet_service_post(PET_EV_PLAY);
-    } else if (id == BOARD_BTN_ID_BOOT && ev == BOARD_BTN_EV_LONG_PRESS) {
-        pet_service_post(PET_EV_CLEAN);
+        pet_service_post(PET_EV_BTN_BOOT);
+    }
+}
+
+/* Touch gestures on the face (LVGL task) -> pet events. Left/right swipes are unused for now. */
+static void on_gesture(gesture_t g)
+{
+    switch (g) {
+    case GEST_TAP:        pet_service_post(PET_EV_TAP); break;
+    case GEST_DOUBLE_TAP: pet_service_post(PET_EV_DOUBLE_TAP); break;
+    case GEST_LONG_PRESS: pet_service_post(PET_EV_LONG_PRESS); break;
+    case GEST_SWIPE_UP:   pet_service_post(PET_EV_SWIPE_UP); break;
+    case GEST_SWIPE_DOWN: pet_service_post(PET_EV_SWIPE_DOWN); break;
+    case GEST_STROKE:     pet_service_post(PET_EV_STROKE); break;
+    default:              break;
     }
 }
 
@@ -127,6 +133,7 @@ void app_main(void)
     lvgl_port_unlock();
     ESP_ERROR_CHECK(power_screen_init(SCREEN_BRIGHTNESS));
     ESP_ERROR_CHECK(pet_service_start());
+    ESP_ERROR_CHECK(input_touch_start(on_gesture));
     ESP_ERROR_CHECK(board_buttons_init(on_button, NULL));
     ESP_LOGI(TAG, "pet running");
 }

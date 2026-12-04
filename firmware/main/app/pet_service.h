@@ -3,17 +3,28 @@
 #include "esp_err.h"
 
 /* Runs the pet: owns pet_state_t, updates it over time, applies actions, saves it to NVS,
- * and drives the face from its mood. Everything reaches it as events on one queue.
- * Needs nvs_flash_init(), ui_lvgl_init() and ui_face_create() first. */
+ * drives the face, the action menu and the stats panel. Everything reaches it as events on
+ * one queue (PLAN.md: event-driven core). Needs nvs_flash_init(), ui_lvgl_init() and
+ * ui_face_create() first. */
 
 typedef enum {
+    /* actions (from the menu) */
     PET_EV_FEED,
     PET_EV_PLAY,
     PET_EV_CLEAN,
     PET_EV_SLEEP_TOGGLE,
-    PET_EV_STROKE,
     PET_EV_SHOW_STATS,
-    PET_EV_NEW_EGG,      /* start over: the saved pet is replaced by a new egg */
+    PET_EV_NEW_EGG,        /* start over: the saved pet is replaced by a new egg */
+    /* raw input (the service decides what it means) */
+    PET_EV_TAP,
+    PET_EV_DOUBLE_TAP,
+    PET_EV_LONG_PRESS,
+    PET_EV_SWIPE_UP,
+    PET_EV_SWIPE_DOWN,
+    PET_EV_STROKE,
+    PET_EV_BTN_PLUS,
+    PET_EV_BTN_BOOT,
+    PET_EV_COUNT,
 } pet_event_t;
 
 esp_err_t pet_service_start(void);

@@ -3,6 +3,8 @@
 #include "pet_tuning.h"
 #include "personality.h"
 #include "ui_face.h"
+#include "ui_menu.h"
+#include "ui_stats.h"
 #include "ui_toast.h"
 
 #include <stdio.h>
@@ -25,7 +27,9 @@ static const char *TAG = "pet";
 #define SAVE_EVERY_MS    (5 * 60 * 1000)
 #define SAVE_DELAY_MS    2000            /* after an important change */
 #define REACTION_MS      2000            /* short expression after an action */
-#define STATS_TOAST_MS   3000
+#define TOAST_MS         2000
+#define POKE_WINDOW_MS   6000            /* this many pokes within the window annoys it */
+#define POKE_ANNOYED     5
 #define NVS_NAMESPACE    "pet"
 #define NVS_KEY          "state"
 #define TIME_VALID_AFTER 1735689600      /* 2025-01-01: anything earlier means "clock not set" */
@@ -37,6 +41,8 @@ static int64_t s_dirty_since_us = -1;   /* -1 = nothing to save */
 static int64_t s_last_save_us;
 static int64_t s_reaction_until_us;
 static pet_mood_t s_shown_mood = (pet_mood_t)-1;
+static int64_t s_pokes_us[POKE_ANNOYED];   /* times of the last pokes (ring) */
+static int s_poke_i;
 
 /* ------------------------------------------------------------------ time */
 
@@ -152,16 +158,111 @@ static void show_mood_if_changed(void)
     }
 }
 
+static void toast(const char *text)
+{
+    if (lvgl_port_lock(100)) {
+        ui_toast_show(text, TOAST_MS);
+        lvgl_port_unlock();
+    }
+}
+
+static void fill_stats(ui_stats_data_t *d)
+{
+    d->name = s_pet.name;
+    d->stage = pet_stage_name((pet_stage_t)s_pet.stage);
+    d->mood = pet_mood_name(pet_mood(&s_pet, minute_of_day()));
+    d->age_minutes = s_pet.age_minutes;
+    d->food = (int)s_pet.hunger;
+    d->fun = (int)s_pet.happiness;
+    d->energy = (int)s_pet.energy;
+    d->clean = (int)s_pet.hygiene;
+    d->health = (int)s_pet.health;
+    d->poop = s_pet.poop_count;
+    d->asleep = s_pet.is_asleep;
+}
+
 static void show_stats(void)
 {
-    char buf[96];
-    snprintf(buf, sizeof(buf), "%s  %s  %s\nfood %d  fun %d  energy %d\nclean %d  health %d%s", s_pet.name,
-             pet_stage_name((pet_stage_t)s_pet.stage), pet_mood_name(pet_mood(&s_pet, minute_of_day())),
-             (int)s_pet.hunger, (int)s_pet.happiness, (int)s_pet.energy, (int)s_pet.hygiene, (int)s_pet.health,
-             s_pet.poop_count ? "  poop!" : "");
+    ui_stats_data_t d;
+    fill_stats(&d);
     if (lvgl_port_lock(100)) {
-        ui_toast_show(buf, STATS_TOAST_MS);
+        ui_menu_close();
+        ui_stats_show(&d);
         lvgl_port_unlock();
+    }
+}
+
+static void refresh_stats_if_open(void)
+{
+    if (!lvgl_port_lock(100)) {
+        return;
+    }
+    if (ui_stats_is_open()) {
+        ui_stats_data_t d;
+        fill_stats(&d);
+        ui_stats_show(&d);
+    }
+    lvgl_port_unlock();
+}
+
+/* Closes the menu or the stats panel. Returns true if something was open. */
+static bool close_overlays(void)
+{
+    bool was_open = false;
+    if (lvgl_port_lock(100)) {
+        was_open = ui_menu_is_open() || ui_stats_is_open();
+        ui_menu_close();
+        ui_stats_hide();
+        lvgl_port_unlock();
+    }
+    return was_open;
+}
+
+static void toggle_menu(void)
+{
+    if (lvgl_port_lock(100)) {
+        if (ui_menu_is_open()) {
+            ui_menu_close();
+        } else {
+            ui_stats_hide();
+            ui_menu_open(s_pet.is_asleep);
+        }
+        lvgl_port_unlock();
+    }
+}
+
+/* Why an action was refused, in a few words. */
+static const char *refusal(pet_event_t ev)
+{
+    if (s_pet.stage == PET_STAGE_EGG) {
+        return "Still an egg!";
+    }
+    if (s_pet.is_asleep && ev != PET_EV_CLEAN) {
+        return "Shh... sleeping";
+    }
+    if (ev == PET_EV_PLAY) {
+        return "Too tired to play";
+    }
+    return "Not now";
+}
+
+static void poke(void)
+{
+    if (s_pet.stage == PET_STAGE_EGG || s_pet.is_asleep) {
+        return; /* a tap on the egg or a sleeper does nothing */
+    }
+    const int64_t now = esp_timer_get_time();
+    s_pokes_us[s_poke_i] = now;
+    s_poke_i = (s_poke_i + 1) % POKE_ANNOYED;
+    int recent = 0;
+    for (int i = 0; i < POKE_ANNOYED; i++) {
+        recent += s_pokes_us[i] != 0 && now - s_pokes_us[i] <= (int64_t)POKE_WINDOW_MS * 1000;
+    }
+    if (recent >= POKE_ANNOYED) {
+        react(UI_EXPR_ANGRY);
+        toast("Stop poking!");
+    } else {
+        react(UI_EXPR_HAPPY); /* giggle */
     }
 }
 
@@ -175,9 +276,9 @@ static void log_stats(void)
              s_pet.poop_count, pet_mood_name(pet_mood(&s_pet, minute_of_day())));
 }
 
-static void handle(pet_event_t ev)
+static void do_action(pet_event_t ev)
 {
-    bool ok = true;
+    bool ok = false;
     ui_expr_t yes = UI_EXPR_HAPPY;
     switch (ev) {
     case PET_EV_FEED:
@@ -198,20 +299,11 @@ static void handle(pet_event_t ev)
         ok = pet_stroke(&s_pet);
         yes = UI_EXPR_LOVE;
         break;
-    case PET_EV_SHOW_STATS:
-        show_stats();
-        return;
-    case PET_EV_NEW_EGG:
-        pet_init(&s_pet, PET_NAME, esp_random());
-        ESP_LOGW(TAG, "new egg requested: old pet replaced");
-        save();
-        s_reaction_until_us = 0;
-        s_shown_mood = (pet_mood_t)-1;
-        show_mood_if_changed();
+    default:
         return;
     }
-    static const char *const names[] = { "feed", "play", "clean", "sleep/wake", "stroke", "stats" };
-    ESP_LOGI(TAG, "%s: %s", (unsigned)ev < sizeof(names) / sizeof(names[0]) ? names[ev] : "?", ok ? "ok" : "refused");
+    static const char *const names[] = { "feed", "play", "clean", "sleep/wake" };
+    ESP_LOGI(TAG, "%s: %s", (unsigned)ev < 4 ? names[ev] : "stroke", ok ? "ok" : "refused");
     if (ok) {
         mark_dirty();
         if (ev == PET_EV_SLEEP_TOGGLE) {
@@ -220,8 +312,58 @@ static void handle(pet_event_t ev)
         } else {
             react(yes);
         }
-    } else {
+        refresh_stats_if_open();
+    } else if (ev != PET_EV_STROKE) {
         react(UI_EXPR_ANGRY);
+        toast(refusal(ev));
+    }
+}
+
+static void handle(pet_event_t ev)
+{
+    switch (ev) {
+    case PET_EV_FEED:
+    case PET_EV_PLAY:
+    case PET_EV_CLEAN:
+    case PET_EV_SLEEP_TOGGLE:
+        do_action(ev);
+        break;
+    case PET_EV_SHOW_STATS:
+    case PET_EV_DOUBLE_TAP:
+        show_stats();
+        break;
+    case PET_EV_NEW_EGG:
+        pet_init(&s_pet, PET_NAME, esp_random());
+        ESP_LOGW(TAG, "new egg requested: old pet replaced");
+        save();
+        close_overlays();
+        s_reaction_until_us = 0;
+        s_shown_mood = (pet_mood_t)-1;
+        show_mood_if_changed();
+        break;
+    case PET_EV_TAP:
+        if (!close_overlays()) {
+            poke();
+        }
+        break;
+    case PET_EV_LONG_PRESS:
+        if (!close_overlays()) {
+            do_action(PET_EV_SLEEP_TOGGLE);
+        }
+        break;
+    case PET_EV_SWIPE_UP:
+    case PET_EV_BTN_PLUS:
+        toggle_menu();
+        break;
+    case PET_EV_SWIPE_DOWN:
+    case PET_EV_BTN_BOOT:
+        close_overlays();
+        break;
+    case PET_EV_STROKE:
+        do_action(PET_EV_STROKE);
+        break;
+    default:
+        break;
     }
 }
 
@@ -275,15 +417,21 @@ static void pet_task(void *arg)
         if (now_us - last_log_us >= (int64_t)LOG_EVERY_MS * 1000) {
             last_log_us = now_us;
             log_stats();
+            refresh_stats_if_open();
         }
     }
 }
 
-/* LVGL callback (LVGL task): a quick tap on the face shows the stats. */
-static void on_tap(lv_event_t *e)
+/* Menu choice (LVGL task): becomes an action event. */
+static void on_menu(ui_menu_item_t item)
 {
-    (void)e;
-    pet_service_post(PET_EV_SHOW_STATS);
+    static const pet_event_t map[] = {
+        [UI_MENU_FEED] = PET_EV_FEED, [UI_MENU_PLAY] = PET_EV_PLAY, [UI_MENU_CLEAN] = PET_EV_CLEAN,
+        [UI_MENU_SLEEP] = PET_EV_SLEEP_TOGGLE, [UI_MENU_STATS] = PET_EV_SHOW_STATS,
+    };
+    if (item < UI_MENU_CLOSED) {
+        pet_service_post(map[item]);
+    }
 }
 
 esp_err_t pet_service_start(void)
@@ -315,7 +463,8 @@ esp_err_t pet_service_start(void)
     s_last_save_us = s_last_tick_us;
 
     if (lvgl_port_lock(0)) {
-        lv_obj_add_event_cb(lv_screen_active(), on_tap, LV_EVENT_SHORT_CLICKED, NULL);
+        ui_menu_create(on_menu);
+        ui_stats_create(NULL);
         lvgl_port_unlock();
     }
     log_stats();

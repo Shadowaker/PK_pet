@@ -1,4 +1,4 @@
-# Host unit tests for firmware/main/pet (pure C).
+# Host unit tests for the pure-C modules: firmware/main/pet and firmware/main/input/gesture.
 #   cmake -S tests/pet_host -B tests/pet_host/build -G Ninja && cmake --build tests/pet_host/build
 #   tests/pet_host/build/pet_tests
 cmake_minimum_required(VERSION 3.16)
@@ -29,3 +29,11 @@ target_compile_options(pet_tests PRIVATE -Wall -Wextra)
 add_executable(pet_trace pet_trace.c)
 target_link_libraries(pet_trace PRIVATE pet)
 target_compile_options(pet_trace PRIVATE -Wall -Wextra -Werror)
+
+# Gesture recognizer (firmware/main/input/gesture.c)
+set(INPUT_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../firmware/main/input)
+add_executable(gesture_tests test_gesture.c ${INPUT_DIR}/gesture.c ${UNITY_DIR}/unity.c)
+target_include_directories(gesture_tests PRIVATE ${UNITY_DIR} ${INPUT_DIR})
+target_link_libraries(gesture_tests PRIVATE m)
+target_compile_options(gesture_tests PRIVATE -Wall -Wextra)
+set_source_files_properties(${INPUT_DIR}/gesture.c PROPERTIES COMPILE_OPTIONS "-Werror;-Wfloat-conversion")
