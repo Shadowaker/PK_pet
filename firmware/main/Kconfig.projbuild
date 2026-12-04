@@ -22,4 +22,11 @@ menu "Monster Pet"
         help
             For testing on the board, e.g. 7 = DIZZY to measure frame times.
 
+    config PET_IMU_CAL
+        bool "Boot into the guided motion calibration"
+        default n
+        help
+            Three on-screen steps (flat, upright, left edge down), each confirmed with a tap.
+            Saves the IMU orientation and gyro offset to NVS. Flash once, then turn off again.
+
 endmenu

@@ -24,6 +24,11 @@ typedef enum {
     PET_EV_STROKE,
     PET_EV_BTN_PLUS,
     PET_EV_BTN_BOOT,
+    PET_EV_SHAKE,
+    PET_EV_UPSIDE_DOWN,
+    PET_EV_RIGHT_SIDE_UP,
+    PET_EV_ROCKING,
+    PET_EV_BORED,
     PET_EV_COUNT,
 } pet_event_t;
 

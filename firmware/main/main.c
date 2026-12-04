@@ -15,7 +15,10 @@
 #include "board_pins.h"
 #include "board_touch.h"
 #include "hw_test.h"
+#include "input_motion.h"
 #include "input_touch.h"
+#include "motion_cal_run.h"
+#include "motion_store.h"
 #include "pet_service.h"
 #include "power_screen.h"
 #include "ui_face.h"
@@ -65,6 +68,22 @@ static void on_gesture(gesture_t g)
     case GEST_SWIPE_DOWN: pet_service_post(PET_EV_SWIPE_DOWN); break;
     case GEST_STROKE:     pet_service_post(PET_EV_STROKE); break;
     default:              break;
+    }
+}
+
+/* Motion events (motion task) -> pet events. Ignored with the screen off (board in a pocket). */
+static void on_motion(motion_event_t e)
+{
+    if (!power_screen_is_on()) {
+        return;
+    }
+    switch (e) {
+    case MOTION_SHAKE:         pet_service_post(PET_EV_SHAKE); break;
+    case MOTION_UPSIDE_DOWN:   pet_service_post(PET_EV_UPSIDE_DOWN); break;
+    case MOTION_RIGHT_SIDE_UP: pet_service_post(PET_EV_RIGHT_SIDE_UP); break;
+    case MOTION_ROCKING:       pet_service_post(PET_EV_ROCKING); break;
+    case MOTION_BORED:         pet_service_post(PET_EV_BORED); break;
+    default:                   break;
     }
 }
 
@@ -123,6 +142,15 @@ void app_main(void)
     }
 
     ESP_ERROR_CHECK(ui_lvgl_init());
+#ifdef CONFIG_PET_IMU_CAL
+    board_display_set_brightness(SCREEN_BRIGHTNESS);
+    motion_cal_run();
+    return;
+#endif
+    motion_cal_t cal;
+    if (motion_store_load(&cal)) {
+        motion_store_log(&cal);
+    }
     if (!lvgl_port_lock(0)) {
         ESP_LOGE(TAG, "LVGL lock failed");
         return;
@@ -134,6 +162,9 @@ void app_main(void)
     ESP_ERROR_CHECK(power_screen_init(SCREEN_BRIGHTNESS));
     ESP_ERROR_CHECK(pet_service_start());
     ESP_ERROR_CHECK(input_touch_start(on_gesture));
+    if (input_motion_start(on_motion) != ESP_OK) {
+        ESP_LOGW(TAG, "motion events off");
+    }
     ESP_ERROR_CHECK(board_buttons_init(on_button, NULL));
     ESP_LOGI(TAG, "pet running");
 }

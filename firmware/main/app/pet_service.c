@@ -138,11 +138,16 @@ static void show_expr(ui_expr_t e)
     }
 }
 
-static void react(ui_expr_t e)
+static void react_for(ui_expr_t e, uint32_t ms)
 {
     show_expr(e);
-    s_reaction_until_us = esp_timer_get_time() + (int64_t)REACTION_MS * 1000;
+    s_reaction_until_us = esp_timer_get_time() + (int64_t)ms * 1000;
     s_shown_mood = (pet_mood_t)-1; /* re-apply the mood when the reaction ends */
+}
+
+static void react(ui_expr_t e)
+{
+    react_for(e, REACTION_MS);
 }
 
 static void show_mood_if_changed(void)
@@ -361,6 +366,47 @@ static void handle(pet_event_t ev)
         break;
     case PET_EV_STROKE:
         do_action(PET_EV_STROKE);
+        break;
+    case PET_EV_SHAKE:
+        if (s_pet.stage == PET_STAGE_EGG) {
+            break; /* an egg ignores it (it wobbles on its own) */
+        }
+        if (s_pet.is_asleep && pet_wake(&s_pet)) {
+            mark_dirty();
+            toast("Whoa! Who woke me?");
+        }
+        react_for(UI_EXPR_DIZZY, 3000);
+        break;
+    case PET_EV_UPSIDE_DOWN:
+        if (s_pet.stage != PET_STAGE_EGG && !s_pet.is_asleep) {
+            react_for(UI_EXPR_SURPRISED, 60000); /* until turned back */
+            toast("Hey! Upside down!");
+        }
+        break;
+    case PET_EV_RIGHT_SIDE_UP:
+        if (esp_timer_get_time() < s_reaction_until_us) {
+            s_reaction_until_us = 0; /* end the surprise, back to the mood */
+        }
+        break;
+    case PET_EV_ROCKING:
+        if (s_pet.stage == PET_STAGE_EGG || s_pet.is_asleep) {
+            break;
+        }
+        if (pet_mood(&s_pet, minute_of_day()) == PET_MOOD_SLEEPY && pet_sleep(&s_pet)) {
+            ESP_LOGI(TAG, "rocked to sleep");
+            mark_dirty();
+            toast("Zzz...");
+            s_reaction_until_us = 0;
+            s_shown_mood = (pet_mood_t)-1;
+        } else {
+            react(UI_EXPR_LOVE);
+        }
+        break;
+    case PET_EV_BORED:
+        if (s_pet.stage != PET_STAGE_EGG && !s_pet.is_asleep) {
+            react_for(UI_EXPR_SAD, 4000);
+            toast("I'm bored...");
+        }
         break;
     default:
         break;
