@@ -1,6 +1,8 @@
 #include "hw_test.h"
 #include "board_audio.h"
+#include "board_battery.h"
 #include "board_display.h"
+#include "board_imu.h"
 #include "board_touch.h"
 #include "board_pins.h"
 
@@ -235,4 +237,50 @@ esp_err_t hw_test_mic_meter_start(void)
     /* Core 1: audio side (PLAN.md architecture rules). */
     BaseType_t ok = xTaskCreatePinnedToCore(mic_meter_task, "mic_meter", 4096, NULL, 5, NULL, 1);
     return ok == pdPASS ? ESP_OK : ESP_ERR_NO_MEM;
+}
+
+/* ------------------------------------------------------------------ IMU, battery, buttons */
+
+static void sensors_task(void *arg)
+{
+    (void)arg;
+    for (;;) {
+        board_imu_sample_t m;
+        esp_err_t err = board_imu_read(&m);
+        if (err == ESP_OK) {
+            ESP_LOGI(TAG, "imu  acc g x=%+5.2f y=%+5.2f z=%+5.2f | gyro dps x=%+7.1f y=%+7.1f z=%+7.1f | %4.1f C | INT=%d",
+                     m.ax, m.ay, m.az, m.gx, m.gy, m.gz, m.temp_c, board_imu_int_level());
+        } else {
+            ESP_LOGE(TAG, "imu read: %s", esp_err_to_name(err));
+        }
+
+        float v = 0.0f;
+        err = board_battery_voltage(&v);
+        if (err == ESP_OK) {
+            ESP_LOGI(TAG, "batt %.2f V (%d %%), charging pin: %s", v, board_battery_percent(v),
+                     board_battery_is_charging() ? "LOW (charging)" : "high");
+        } else {
+            ESP_LOGW(TAG, "batt read: %s", esp_err_to_name(err));
+        }
+        vTaskDelay(pdMS_TO_TICKS(1000));
+    }
+}
+
+esp_err_t hw_test_sensors_start(void)
+{
+    BaseType_t ok = xTaskCreatePinnedToCore(sensors_task, "sensors", 4096, NULL, 4, NULL, 1);
+    return ok == pdPASS ? ESP_OK : ESP_ERR_NO_MEM;
+}
+
+void hw_test_on_button(board_btn_id_t id, board_btn_event_t ev, void *ctx)
+{
+    (void)ctx;
+    ESP_LOGI(TAG, "button %-4s %s", board_btn_name(id), board_btn_event_name(ev));
+    if (id == BOARD_BTN_ID_PLUS && ev == BOARD_BTN_EV_CLICK) {
+        static const uint8_t steps[] = { 100, 60, 25, 80 };
+        static int i;
+        i = (i + 1) % (int)(sizeof(steps) / sizeof(steps[0]));
+        board_display_set_brightness(steps[i]);
+        ESP_LOGI(TAG, "backlight %u%%", steps[i]);
+    }
 }
