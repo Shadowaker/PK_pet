@@ -1,5 +1,8 @@
 /* Monster Pet — init order and task startup only. */
+#include "driver/gpio.h"
 #include "esp_log.h"
+#include "esp_random.h"
+#include "esp_lvgl_port.h"
 #include "sdkconfig.h"
 
 #include "board_audio.h"
@@ -7,10 +10,35 @@
 #include "board_display.h"
 #include "board_i2c.h"
 #include "board_imu.h"
+#include "board_pins.h"
 #include "board_touch.h"
 #include "hw_test.h"
+#include "ui_demo.h"
+#include "ui_face.h"
+#include "ui_lvgl.h"
 
 static const char *TAG = "main";
+
+#ifdef CONFIG_PET_HW_TEST
+#define HW_TEST_ALWAYS true
+#else
+#define HW_TEST_ALWAYS false
+#endif
+
+/* PLUS held during start-up selects the hardware test screen.
+ * (BOOT can't be used: held at reset it puts the chip in download mode.) */
+static bool plus_held_at_boot(void)
+{
+    const gpio_config_t io = {
+        .pin_bit_mask = 1ULL << BOARD_BTN_PLUS,
+        .mode = GPIO_MODE_INPUT,
+        .pull_up_en = GPIO_PULLUP_ENABLE,
+    };
+    if (gpio_config(&io) != ESP_OK) {
+        return false;
+    }
+    return gpio_get_level(BOARD_BTN_PLUS) == BOARD_BTN_ACTIVE_LEVEL;
+}
 
 void app_main(void)
 {
@@ -18,6 +46,7 @@ void app_main(void)
 
     /* First: hold the battery power latch so the board stays on when running from battery. */
     ESP_ERROR_CHECK(board_battery_init());
+    const bool hw_test = HW_TEST_ALWAYS || plus_held_at_boot();
 
     ESP_ERROR_CHECK(board_i2c_init());
     board_i2c_scan();
@@ -26,10 +55,20 @@ void app_main(void)
     ESP_ERROR_CHECK(board_audio_init());
     ESP_ERROR_CHECK(board_imu_init());
 
-#if CONFIG_PET_HW_TEST
-    ESP_ERROR_CHECK(hw_test_run());
-#else
+    if (hw_test) {
+        ESP_ERROR_CHECK(hw_test_run());
+        return;
+    }
+
+    ESP_ERROR_CHECK(ui_lvgl_init());
+    if (!lvgl_port_lock(0)) {
+        ESP_LOGE(TAG, "LVGL lock failed");
+        return;
+    }
+    ui_face_seed(esp_random());
+    ui_face_create(lv_screen_active());
+    ui_demo_start(); /* Phase 2: tap to cycle expressions */
+    lvgl_port_unlock();
     board_display_set_brightness(80);
-    ESP_LOGW(TAG, "no pet UI yet (Phase 2); enable PET_HW_TEST for the test screen");
-#endif
+    ESP_LOGI(TAG, "face up");
 }

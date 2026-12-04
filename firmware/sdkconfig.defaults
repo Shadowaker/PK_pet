@@ -17,3 +17,8 @@ CONFIG_ESP_CONSOLE_SECONDARY_USB_SERIAL_JTAG=y
 
 # esp_codec_dev on the new i2c_master driver (Waveshare 01_factory/sdkconfig.defaults)
 CONFIG_CODEC_I2C_BACKWARD_COMPATIBLE=n
+
+# LVGL fonts used by the face (Z z z) and the hardware test screen
+CONFIG_LV_FONT_MONTSERRAT_14=y
+CONFIG_LV_FONT_MONTSERRAT_20=y
+CONFIG_LV_FONT_MONTSERRAT_28=y

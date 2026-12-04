@@ -20,3 +20,6 @@ __pycache__/
 # IDE
 .idea/
 .vscode/
+
+# Desktop UI simulator build output
+ui_sim/build/

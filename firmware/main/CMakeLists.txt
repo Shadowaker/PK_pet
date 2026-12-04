@@ -8,8 +8,10 @@ idf_component_register(
          "board/board_buttons.c"
          "board/board_battery.c"
          "ui/ui_lvgl.c"
+         "ui/ui_face.c"
+         "ui/ui_demo.c"
          "hw_test/hw_test.c"
-    INCLUDE_DIRS "." "board" "ui" "hw_test"
+    INCLUDE_DIRS "." "board" "ui" "pet" "hw_test"
     PRIV_REQUIRES esp_driver_i2c esp_driver_gpio esp_driver_spi esp_driver_ledc esp_driver_i2s
                   esp_lcd esp_adc esp_timer
 )

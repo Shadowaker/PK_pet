@@ -1,0 +1,39 @@
+#pragma once
+
+/* The pet's face, drawn only from LVGL shapes (no bitmaps) so it scales and animates freely.
+ * Pure LVGL: no ESP-IDF includes, so it also builds in ui_sim/ on the desktop.
+ * Call from the LVGL task (or with the LVGL lock held). */
+
+#include <stdint.h>
+#include "lvgl.h"
+
+typedef enum {
+    UI_EXPR_NEUTRAL,
+    UI_EXPR_HAPPY,
+    UI_EXPR_SAD,
+    UI_EXPR_HUNGRY,
+    UI_EXPR_SLEEPY,
+    UI_EXPR_ASLEEP,
+    UI_EXPR_ANGRY,
+    UI_EXPR_DIZZY,
+    UI_EXPR_SURPRISED,
+    UI_EXPR_LOVE,
+    UI_EXPR_SICK,
+    UI_EXPR_TALKING,
+    UI_EXPR_LISTENING,
+    UI_EXPR_COUNT,
+} ui_expr_t;
+
+/* Seed for the idle randomness. The simulator uses a fixed seed (repeatable screenshots);
+ * the firmware passes a hardware random number. Call before ui_face_create(). */
+void ui_face_seed(uint32_t seed);
+
+/* Build the face on `parent` (normally the active screen, 240x240) in NEUTRAL and start the
+ * idle animations (blinks, looking around, breathing). */
+void ui_face_create(lv_obj_t *parent);
+
+/* Blend to a new expression (about 300 ms). */
+void ui_face_set_expression(ui_expr_t expr);
+ui_expr_t ui_face_get_expression(void);
+
+const char *ui_face_expr_name(ui_expr_t expr);

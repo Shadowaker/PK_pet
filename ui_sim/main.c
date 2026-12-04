@@ -1,0 +1,180 @@
+/* ui_sim: run the firmware's LVGL UI on the desktop.
+ *   ui_sim --screenshot out.png [--ms 1500]   render headless for <ms> of UI time, save a PNG
+ *   ui_sim --screenshot f_%04d.png --ms 8000 --every 100
+ *                                              save a frame every 100 ms (path is a printf pattern)
+ *   --expr NAME    start in an expression (HAPPY, SAD, ...)
+ *   --demo         change to the next expression every 1.5 s (UI time)
+ *   ui_sim                                     live SDL window (needs libsdl2-dev at build time)
+ */
+#include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "lvgl.h"
+#include "png_write.h"
+#include "ui_demo.h"
+#include "ui_face.h"
+
+#define SCREEN_W 240
+#define SCREEN_H 240
+#define STEP_MS  5
+
+/* ------------------------------------------------------------------ headless */
+
+static uint16_t s_fb[SCREEN_W * SCREEN_H];      /* RGB565, like the board */
+static uint16_t s_draw_buf[SCREEN_W * SCREEN_H];
+static uint32_t s_now_ms;                       /* simulated clock: deterministic screenshots */
+static int s_start_expr = -1;
+static bool s_demo;
+
+#define DEMO_STEP_MS 1500
+
+static void demo_next(lv_timer_t *t)
+{
+    (void)t;
+    ui_face_set_expression((ui_expr_t)((ui_face_get_expression() + 1) % UI_EXPR_COUNT));
+}
+
+static void face_start(void)
+{
+    ui_face_create(lv_screen_active());
+    if (s_start_expr >= 0) {
+        ui_face_set_expression((ui_expr_t)s_start_expr);
+    }
+    if (s_demo) {
+        lv_timer_create(demo_next, DEMO_STEP_MS, NULL);
+    }
+}
+
+static uint32_t sim_tick(void)
+{
+    return s_now_ms;
+}
+
+static void flush_to_fb(lv_display_t *disp, const lv_area_t *area, uint8_t *px)
+{
+    const uint16_t *src = (const uint16_t *)px;
+    for (int32_t y = area->y1; y <= area->y2; y++) {
+        for (int32_t x = area->x1; x <= area->x2; x++) {
+            s_fb[y * SCREEN_W + x] = *src++;
+        }
+    }
+    lv_display_flush_ready(disp);
+}
+
+static int save_png(const char *path)
+{
+    static uint8_t rgb[SCREEN_W * SCREEN_H * 3];
+    for (int i = 0; i < SCREEN_W * SCREEN_H; i++) {
+        const uint16_t c = s_fb[i];
+        const uint8_t r = (c >> 11) & 0x1F, g = (c >> 5) & 0x3F, b = c & 0x1F;
+        rgb[i * 3 + 0] = (uint8_t)((r << 3) | (r >> 2));
+        rgb[i * 3 + 1] = (uint8_t)((g << 2) | (g >> 4));
+        rgb[i * 3 + 2] = (uint8_t)((b << 3) | (b >> 2));
+    }
+    return png_write_rgb(path, rgb, SCREEN_W, SCREEN_H);
+}
+
+static int run_screenshot(const char *path, uint32_t ms, uint32_t every)
+{
+    lv_tick_set_cb(sim_tick);
+    lv_display_t *disp = lv_display_create(SCREEN_W, SCREEN_H);
+    lv_display_set_color_format(disp, LV_COLOR_FORMAT_RGB565);
+    lv_display_set_buffers(disp, s_draw_buf, NULL, sizeof(s_draw_buf), LV_DISPLAY_RENDER_MODE_PARTIAL);
+    lv_display_set_flush_cb(disp, flush_to_fb);
+
+    face_start();
+
+    int frame = 0;
+    while (s_now_ms < ms) {
+        s_now_ms += STEP_MS;
+        lv_timer_handler();
+        if (every > 0 && s_now_ms % every == 0) {
+            char name[512];
+            snprintf(name, sizeof(name), path, frame++);
+            lv_refr_now(disp);
+            if (save_png(name) != 0) {
+                fprintf(stderr, "ui_sim: cannot write %s\n", name);
+                return 1;
+            }
+        }
+    }
+    if (every > 0) {
+        printf("ui_sim: wrote %d frames (%u ms of UI time, one every %u ms)\n", frame, (unsigned)ms, (unsigned)every);
+        return 0;
+    }
+    lv_refr_now(disp);
+    if (save_png(path) != 0) {
+        fprintf(stderr, "ui_sim: cannot write %s\n", path);
+        return 1;
+    }
+    printf("ui_sim: wrote %s (%u ms of UI time)\n", path, (unsigned)ms);
+    return 0;
+}
+
+/* ------------------------------------------------------------------ live window */
+
+#if UI_SIM_HAVE_SDL
+#include <unistd.h>
+static int run_window(void)
+{
+    lv_display_t *disp = lv_sdl_window_create(SCREEN_W, SCREEN_H);
+    lv_sdl_window_set_zoom(disp, 2);
+    lv_sdl_mouse_create(); /* mouse = finger */
+    face_start();
+    ui_demo_start(); /* click to cycle expressions */
+    for (;;) {
+        uint32_t wait = lv_timer_handler();
+        usleep((wait > 0 ? wait : 1) * 1000);
+    }
+    return 0;
+}
+#endif
+
+int main(int argc, char **argv)
+{
+    const char *shot = NULL;
+    uint32_t ms = 1000;
+    uint32_t every = 0;
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "--screenshot") == 0 && i + 1 < argc) {
+            shot = argv[++i];
+        } else if (strcmp(argv[i], "--ms") == 0 && i + 1 < argc) {
+            ms = (uint32_t)strtoul(argv[++i], NULL, 10);
+        } else if (strcmp(argv[i], "--every") == 0 && i + 1 < argc) {
+            every = (uint32_t)strtoul(argv[++i], NULL, 10);
+            if (every % STEP_MS != 0) {
+                fprintf(stderr, "ui_sim: --every must be a multiple of %d\n", STEP_MS);
+                return 2;
+            }
+        } else if (strcmp(argv[i], "--expr") == 0 && i + 1 < argc) {
+            const char *name = argv[++i];
+            for (int e = 0; e < UI_EXPR_COUNT; e++) {
+                if (strcmp(name, ui_face_expr_name((ui_expr_t)e)) == 0) {
+                    s_start_expr = e;
+                }
+            }
+            if (s_start_expr < 0) {
+                fprintf(stderr, "ui_sim: unknown expression %s\n", name);
+                return 2;
+            }
+        } else if (strcmp(argv[i], "--demo") == 0) {
+            s_demo = true;
+        } else {
+            fprintf(stderr, "usage: %s [--screenshot out.png] [--ms N] [--every N] [--expr NAME] [--demo]\n", argv[0]);
+            return 2;
+        }
+    }
+
+    lv_init();
+    if (shot != NULL) {
+        return run_screenshot(shot, ms, every);
+    }
+#if UI_SIM_HAVE_SDL
+    return run_window();
+#else
+    fprintf(stderr, "ui_sim: built without SDL2; use --screenshot (sudo apt install libsdl2-dev for a window)\n");
+    return 2;
+#endif
+}
