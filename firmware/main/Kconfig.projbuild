@@ -1,0 +1,10 @@
+menu "Monster Pet"
+
+    config PET_HW_TEST
+        bool "Boot into the hardware test screen"
+        default y
+        help
+            Shows colour bars, plays three beeps, then an LVGL screen with live touch,
+            mic level, IMU, battery, button and uptime readouts. Turn off once the pet UI exists.
+
+endmenu
