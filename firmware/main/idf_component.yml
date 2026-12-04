@@ -1,0 +1,4 @@
+dependencies:
+  idf: ">=5.5"
+  # Same driver Waveshare uses: 01_factory/main/idf_component.yml, 06_esp-brookesia BSP idf_component.yml
+  espressif/esp_lcd_touch_cst816s: "^1.1.0"
