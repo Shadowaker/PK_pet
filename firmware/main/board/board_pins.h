@@ -9,6 +9,8 @@
  *   FMAIN    = ESP-IDF-5.5.1/01_factory/main/main.c
  *   BSP      = ESP-IDF-5.5.1/06_esp-brookesia/components/esp32_s3_touch_lcd_1_54/include/bsp/
  *   ARDUINO  = Arduino-3.2.0/examples/
+ *   SCHEMATIC = vendor/docs/ESP32-S3-LCD-1.54-Schematic.pdf (GPIO table, bottom right), from
+ *              https://files.waveshare.com/wiki/ESP32-S3-Touch-LCD-1.54/ESP32-S3-LCD-1.54-Schematic.pdf
  *
  * I2C addresses are 7-bit. esp_codec_dev wants the 8-bit form (addr << 1): use BOARD_I2C_ADDR_8BIT().
  */
@@ -85,14 +87,18 @@
  * Address 0x6B: FACTORY/bsp_qmi8658.h:5; QMI8658_ADDRESS_HIGH in
  * ESP-IDF-5.5.1/03_qmi8658_example/main/main.c:36; QMI8658_L_SLAVE_ADDRESS (0x6B) in
  * ARDUINO/03_qmi8658_example/03_qmi8658_example.ino:62.
- * Interrupt pin: NOT CONFIRMED. Only an unused default "SENSOR_IRQ 6" in the Arduino example;
- * no example wires it. Do not use until confirmed from the schematic. */
+ * Interrupt: net IMU_INT on IO6 (SCHEMATIC GPIO table), wired to QMI8658 (U4) pin 4; no other
+ * IMU pin reaches the ESP32 per the GPIO table. Also ARDUINO/03_qmi8658_example/03_qmi8658_example.ino:44
+ * ("SENSOR_IRQ 6"). Which INT function pin 4 is: check the QMI8658 datasheet in board_imu.c. */
 #define BOARD_IMU_I2C_ADDR      0x6B
+#define BOARD_IMU_INT           GPIO_NUM_6
 
-/* ---------------------------------------------------------------- RTC: NOT CONFIRMED
- * The Waveshare README lists an RTC. FACTORY/../lvgl_ui/tileview/system_tile.c:12,53 has
- * commented-out calls to a "bsp_pcf85063" driver that is not in the repo. Chip and address
- * are not confirmed by any example; the I2C scan in this firmware reports what is on the bus. */
+/* ---------------------------------------------------------------- RTC: none on this board
+ * Waveshare's README lists an RTC and FACTORY/../lvgl_ui/tileview/system_tile.c:12,53 has
+ * commented-out "bsp_pcf85063" calls, but the SCHEMATIC has no RTC chip (only the ESP32-S3's
+ * own VDD3P3_RTC supply pin) and the boot-time I2C scan (2026-12-04) found nothing besides
+ * 0x15, 0x18, 0x40 and 0x6B. Wall-clock time must come from SNTP and the ESP32-S3's
+ * internal RTC timer. */
 
 /* ---------------------------------------------------------------- SD card (SDMMC, 4-bit)
  * FACTORY/bsp_sdcard.h:9-14, BSP/esp32_s3_touch_lcd_1_54.h:114-119. */
@@ -105,7 +111,7 @@
 
 /* ---------------------------------------------------------------- Buttons (active low)
  * FMAIN:172-189 and ESP-IDF-5.5.1/02_button_example/main/main.c:22-24,68.
- * BOOT: BSP/esp32_s3_touch_lcd_1_54.h:126. */
+ * BOOT: BSP/esp32_s3_touch_lcd_1_54.h:126. The SCHEMATIC names IO0 "KEY_MINUS" and IO5 "KEY_PWR". */
 #define BOARD_BTN_BOOT          GPIO_NUM_0
 #define BOARD_BTN_PLUS          GPIO_NUM_4
 #define BOARD_BTN_PWR           GPIO_NUM_5
