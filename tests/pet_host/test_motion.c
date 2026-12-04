@@ -6,13 +6,13 @@
 
 static motion_det_t m;
 static uint32_t now;
-static int seen[MOTION_BORED + 1];
+static int seen[MOTION_LYING_FLAT + 1];
 
 void setUp(void)
 {
     motion_init(&m);
     now = 1000;
-    for (int i = 0; i <= MOTION_BORED; i++) {
+    for (int i = 0; i <= MOTION_LYING_FLAT; i++) {
         seen[i] = 0;
     }
 }
@@ -101,6 +101,43 @@ static void test_bored_after_long_stillness_once(void)
     TEST_ASSERT_EQUAL(2, seen[MOTION_BORED]);
 }
 
+/* Lying flat, screen up: "up" = +Z */
+static void rest_flat(uint32_t ms)
+{
+    for (uint32_t t = 0; t < ms; t += DT) {
+        feed(0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f);
+    }
+}
+
+static void test_lying_flat_once_after_three_minutes(void)
+{
+    rest_flat(MOTION_FLAT_MS - 2000);
+    TEST_ASSERT_EQUAL(0, seen[MOTION_LYING_FLAT]);
+    rest_flat(4000);
+    TEST_ASSERT_EQUAL(1, seen[MOTION_LYING_FLAT]);
+    rest_flat(60000);
+    TEST_ASSERT_EQUAL(1, seen[MOTION_LYING_FLAT]);           /* once per flat period */
+}
+
+static void test_picking_it_up_restarts_the_flat_count(void)
+{
+    rest_flat(MOTION_FLAT_MS - 10000);
+    rest_upright(2000);                                      /* picked up */
+    rest_flat(MOTION_FLAT_MS - 10000);
+    TEST_ASSERT_EQUAL(0, seen[MOTION_LYING_FLAT]);
+    rest_flat(12000);
+    TEST_ASSERT_EQUAL(1, seen[MOTION_LYING_FLAT]);
+}
+
+static void test_tilted_on_a_stand_is_not_flat(void)
+{
+    /* propped up at ~45 degrees: Z ~ 0.7 */
+    for (uint32_t t = 0; t < MOTION_FLAT_MS + 5000; t += DT) {
+        feed(0.0f, -0.7f, 0.7f, 0.0f, 0.0f, 0.0f);
+    }
+    TEST_ASSERT_EQUAL(0, seen[MOTION_LYING_FLAT]);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -111,5 +148,8 @@ int main(void)
     RUN_TEST(test_rocking);
     RUN_TEST(test_one_slow_turn_is_not_rocking);
     RUN_TEST(test_bored_after_long_stillness_once);
+    RUN_TEST(test_lying_flat_once_after_three_minutes);
+    RUN_TEST(test_picking_it_up_restarts_the_flat_count);
+    RUN_TEST(test_tilted_on_a_stand_is_not_flat);
     return UNITY_END();
 }

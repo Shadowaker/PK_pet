@@ -24,11 +24,13 @@ typedef enum {
     PET_EV_STROKE,
     PET_EV_BTN_PLUS,
     PET_EV_BTN_BOOT,
+    PET_EV_BTN_PWR,        /* screen off (Mochi dozes off first) / on (Mochi opens its eyes) */
     PET_EV_SHAKE,
     PET_EV_UPSIDE_DOWN,
     PET_EV_RIGHT_SIDE_UP,
     PET_EV_ROCKING,
     PET_EV_BORED,
+    PET_EV_LYING_FLAT,     /* board lay screen-up for a while: Mochi dozes off */
     PET_EV_GAME_REQUEST,   /* "Game" in the menu */
     PET_EV_GAME_OVER,      /* arg = score */
     PET_EV_COUNT,

@@ -35,6 +35,8 @@ void ui_face_create(lv_obj_t *parent);
 
 /* Blend to a new expression (about 300 ms). */
 void ui_face_set_expression(ui_expr_t expr);
+/* Same with a chosen blend time (e.g. slow eye closing before the screen goes dark). */
+void ui_face_set_expression_ms(ui_expr_t expr, uint32_t blend_ms);
 ui_expr_t ui_face_get_expression(void);
 
 const char *ui_face_expr_name(ui_expr_t expr);

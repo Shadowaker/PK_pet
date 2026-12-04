@@ -147,6 +147,7 @@ static struct {
     ui_expr_t expr;
     expr_params_t from, to, cur;
     uint32_t blend_start_ms;
+    uint32_t blend_ms;
     bool blending;
 
     uint32_t rng;
@@ -491,7 +492,7 @@ void ui_face_create(lv_obj_t *parent)
 
 /* ------------------------------------------------------------------ expression API */
 
-void ui_face_set_expression(ui_expr_t expr)
+void ui_face_set_expression_ms(ui_expr_t expr, uint32_t blend_ms)
 {
     if (expr >= UI_EXPR_COUNT || expr == s_face.expr) {
         return;
@@ -500,7 +501,13 @@ void ui_face_set_expression(ui_expr_t expr)
     s_face.from = s_face.cur;
     s_face.to = k_expr[expr];
     s_face.blend_start_ms = lv_tick_get();
+    s_face.blend_ms = blend_ms > 0 ? blend_ms : 1;
     s_face.blending = true;
+}
+
+void ui_face_set_expression(ui_expr_t expr)
+{
+    ui_face_set_expression_ms(expr, BLEND_MS);
 }
 
 ui_expr_t ui_face_get_expression(void)
@@ -536,7 +543,7 @@ static void update_params(uint32_t now)
     if (!s_face.blending) {
         return;
     }
-    float t = (float)(now - s_face.blend_start_ms) / BLEND_MS;
+    float t = (float)(now - s_face.blend_start_ms) / (float)s_face.blend_ms;
     if (t >= 1.0f) {
         t = 1.0f;
         s_face.blending = false;

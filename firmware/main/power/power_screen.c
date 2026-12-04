@@ -8,7 +8,6 @@
 
 static const char *TAG = "power_screen";
 
-static TaskHandle_t s_task;
 static volatile bool s_on = true;
 static uint8_t s_brightness;
 
@@ -42,33 +41,18 @@ static void screen_on(void)
     ESP_LOGI(TAG, "screen on");
 }
 
-static void screen_task(void *arg)
-{
-    (void)arg;
-    for (;;) {
-        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-        if (s_on) {
-            screen_off();
-        } else {
-            screen_on();
-        }
-    }
-}
-
 esp_err_t power_screen_init(uint8_t brightness_percent)
 {
     s_brightness = brightness_percent;
-    /* Core 0 with the UI; low priority, it only reacts to the button. */
-    if (xTaskCreatePinnedToCore(screen_task, "screen", 3072, NULL, 3, &s_task, 0) != pdPASS) {
-        return ESP_ERR_NO_MEM;
-    }
     return board_display_set_brightness(brightness_percent);
 }
 
-void power_screen_toggle(void)
+void power_screen_set(bool on)
 {
-    if (s_task != NULL) {
-        xTaskNotifyGive(s_task);
+    if (on && !s_on) {
+        screen_on();
+    } else if (!on && s_on) {
+        screen_off();
     }
 }
 
