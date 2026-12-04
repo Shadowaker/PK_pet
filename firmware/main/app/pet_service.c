@@ -2,6 +2,8 @@
 #include "pet.h"
 #include "pet_tuning.h"
 #include "personality.h"
+#include "game_service.h"
+#include "input_motion.h"
 #include "ui_face.h"
 #include "ui_menu.h"
 #include "ui_stats.h"
@@ -33,6 +35,11 @@ static const char *TAG = "pet";
 #define NVS_NAMESPACE    "pet"
 #define NVS_KEY          "state"
 #define TIME_VALID_AFTER 1735689600      /* 2025-01-01: anything earlier means "clock not set" */
+
+typedef struct {
+    pet_event_t ev;
+    int arg;
+} queued_t;
 
 static QueueHandle_t s_queue;
 static pet_state_t s_pet;
@@ -324,9 +331,40 @@ static void do_action(pet_event_t ev)
     }
 }
 
-static void handle(pet_event_t ev)
+static void game_request(void)
+{
+    if (!input_motion_available()) {
+        toast("Needs the motion calibration");
+    } else if (!pet_play_game_allowed(&s_pet)) {
+        react(UI_EXPR_ANGRY);
+        toast(refusal(PET_EV_PLAY));
+    } else {
+        close_overlays();
+        game_service_begin();
+    }
+}
+
+static void game_over(int score)
+{
+    if (pet_play_game(&s_pet, score)) {
+        ESP_LOGI(TAG, "game: score %d", score);
+        mark_dirty();
+        react_for(score >= 6 ? UI_EXPR_LOVE : UI_EXPR_HAPPY, 3000);
+        char buf[40];
+        snprintf(buf, sizeof(buf), "Score %d: Mochi loved it!", score);
+        toast(buf);
+    }
+}
+
+static void handle(pet_event_t ev, int arg)
 {
     switch (ev) {
+    case PET_EV_GAME_REQUEST:
+        game_request();
+        break;
+    case PET_EV_GAME_OVER:
+        game_over(arg);
+        break;
     case PET_EV_FEED:
     case PET_EV_PLAY:
     case PET_EV_CLEAN:
@@ -453,10 +491,10 @@ static void pet_task(void *arg)
     (void)arg;
     int64_t last_log_us = 0;
     for (;;) {
-        pet_event_t ev;
+        queued_t q;
         /* Wake for events, and often enough for reactions/saves; pet time advances in tick(). */
-        if (xQueueReceive(s_queue, &ev, pdMS_TO_TICKS(500)) == pdTRUE) {
-            handle(ev);
+        if (xQueueReceive(s_queue, &q, pdMS_TO_TICKS(500)) == pdTRUE) {
+            handle(q.ev, q.arg);
         }
         tick(); /* cheap: pet time only moves in whole seconds, minutes inside pet_update */
         const int64_t now_us = esp_timer_get_time();
@@ -472,7 +510,8 @@ static void pet_task(void *arg)
 static void on_menu(ui_menu_item_t item)
 {
     static const pet_event_t map[] = {
-        [UI_MENU_FEED] = PET_EV_FEED, [UI_MENU_PLAY] = PET_EV_PLAY, [UI_MENU_CLEAN] = PET_EV_CLEAN,
+        [UI_MENU_FEED] = PET_EV_FEED, [UI_MENU_PLAY] = PET_EV_PLAY, [UI_MENU_GAME] = PET_EV_GAME_REQUEST,
+        [UI_MENU_CLEAN] = PET_EV_CLEAN,
         [UI_MENU_SLEEP] = PET_EV_SLEEP_TOGGLE, [UI_MENU_STATS] = PET_EV_SHOW_STATS,
     };
     if (item < UI_MENU_CLOSED) {
@@ -501,7 +540,7 @@ esp_err_t pet_service_start(void)
         mark_dirty();
     }
 
-    s_queue = xQueueCreate(16, sizeof(pet_event_t));
+    s_queue = xQueueCreate(16, sizeof(queued_t));
     if (s_queue == NULL) {
         return ESP_ERR_NO_MEM;
     }
@@ -521,9 +560,15 @@ esp_err_t pet_service_start(void)
     return ESP_OK;
 }
 
-void pet_service_post(pet_event_t ev)
+void pet_service_post_arg(pet_event_t ev, int arg)
 {
-    if (s_queue != NULL && xQueueSend(s_queue, &ev, 0) != pdTRUE) {
+    const queued_t q = { ev, arg };
+    if (s_queue != NULL && xQueueSend(s_queue, &q, 0) != pdTRUE) {
         ESP_LOGW(TAG, "event queue full, dropped %d", (int)ev);
     }
+}
+
+void pet_service_post(pet_event_t ev)
+{
+    pet_service_post_arg(ev, 0);
 }

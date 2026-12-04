@@ -77,5 +77,10 @@ bool pet_sleep(pet_state_t *p);
 bool pet_wake(pet_state_t *p);
 bool pet_stroke(pet_state_t *p);
 
+/* Mini-game result: fun from the score, costs energy and food. Refused like pet_play().
+ * Check pet_play_game_allowed() before starting a game. */
+bool pet_play_game_allowed(const pet_state_t *p);
+bool pet_play_game(pet_state_t *p, int score);
+
 const char *pet_mood_name(pet_mood_t m);
 const char *pet_stage_name(pet_stage_t s);

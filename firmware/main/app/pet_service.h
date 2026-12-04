@@ -29,6 +29,8 @@ typedef enum {
     PET_EV_RIGHT_SIDE_UP,
     PET_EV_ROCKING,
     PET_EV_BORED,
+    PET_EV_GAME_REQUEST,   /* "Game" in the menu */
+    PET_EV_GAME_OVER,      /* arg = score */
     PET_EV_COUNT,
 } pet_event_t;
 
@@ -36,3 +38,4 @@ esp_err_t pet_service_start(void);
 
 /* Safe from any task or callback; never blocks (drops the event if the queue is full). */
 void pet_service_post(pet_event_t ev);
+void pet_service_post_arg(pet_event_t ev, int arg);

@@ -212,6 +212,21 @@ static void test_play_costs_energy_and_needs_some(void)
     TEST_ASSERT_FALSE(pet_play(&p));
 }
 
+static void test_game_score_gives_capped_fun(void)
+{
+    hatch();
+    p.happiness = 10.0f;
+    TEST_ASSERT_TRUE(pet_play_game(&p, 5));
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 10.0f + 5 * PET_GAME_HAPPY_PER_POINT, p.happiness);
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 100.0f - PET_GAME_ENERGY, p.energy);
+    p.happiness = 0.0f;
+    TEST_ASSERT_TRUE(pet_play_game(&p, 1000));
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, PET_GAME_HAPPY_MAX, p.happiness);
+    p.energy = PET_PLAY_MIN_ENERGY - 1.0f;
+    TEST_ASSERT_FALSE(pet_play_game_allowed(&p));
+    TEST_ASSERT_FALSE(pet_play_game(&p, 3));
+}
+
 static void test_woken_while_tired_is_grumpy(void)
 {
     hatch();
@@ -290,6 +305,7 @@ int main(void)
     RUN_TEST(test_actions_refused_when_asleep_or_egg);
     RUN_TEST(test_feed_and_overfeed);
     RUN_TEST(test_play_costs_energy_and_needs_some);
+    RUN_TEST(test_game_score_gives_capped_fun);
     RUN_TEST(test_woken_while_tired_is_grumpy);
     RUN_TEST(test_catch_up_needs_a_known_clock);
     RUN_TEST(test_catch_up_is_capped_and_floored);

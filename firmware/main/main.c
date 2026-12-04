@@ -14,6 +14,7 @@
 #include "board_imu.h"
 #include "board_pins.h"
 #include "board_touch.h"
+#include "game_service.h"
 #include "hw_test.h"
 #include "input_motion.h"
 #include "input_touch.h"
@@ -40,7 +41,7 @@ static void on_button(board_btn_id_t id, board_btn_event_t ev, void *ctx)
         }
         return;
     }
-    if (!power_screen_is_on()) {
+    if (!power_screen_is_on() || game_service_is_running()) {
         return;
     }
     static bool held[BOARD_BTN_ID_COUNT];
@@ -74,7 +75,7 @@ static void on_gesture(gesture_t g)
 /* Motion events (motion task) -> pet events. Ignored with the screen off (board in a pocket). */
 static void on_motion(motion_event_t e)
 {
-    if (!power_screen_is_on()) {
+    if (!power_screen_is_on() || game_service_is_running()) {
         return;
     }
     switch (e) {
@@ -165,6 +166,7 @@ void app_main(void)
     if (input_motion_start(on_motion) != ESP_OK) {
         ESP_LOGW(TAG, "motion events off");
     }
+    ESP_ERROR_CHECK(game_service_init());
     ESP_ERROR_CHECK(board_buttons_init(on_button, NULL));
     ESP_LOGI(TAG, "pet running");
 }

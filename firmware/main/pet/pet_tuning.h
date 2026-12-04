@@ -51,6 +51,10 @@
 #define PET_PLAY_HUNGER             5.0f
 #define PET_PLAY_MIN_ENERGY         15.0f   /* too tired to play below this */
 #define PET_STROKE_HAPPY            3.0f
+#define PET_GAME_HAPPY_PER_POINT    2.0f    /* mini-game: fun per point scored ... */
+#define PET_GAME_HAPPY_MAX          40.0f   /* ... up to this much */
+#define PET_GAME_ENERGY             8.0f
+#define PET_GAME_HUNGER             6.0f
 #define PET_WOKEN_TIRED_ENERGY      30.0f   /* woken up below this energy -> grumpy */
 #define PET_WOKEN_TIRED_HAPPY       10.0f
 

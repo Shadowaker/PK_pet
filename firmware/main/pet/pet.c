@@ -257,6 +257,26 @@ bool pet_stroke(pet_state_t *p)
     return true;
 }
 
+bool pet_play_game_allowed(const pet_state_t *p)
+{
+    return awake_and_hatched(p) && p->energy >= PET_PLAY_MIN_ENERGY;
+}
+
+bool pet_play_game(pet_state_t *p, int score)
+{
+    if (!pet_play_game_allowed(p)) {
+        return false;
+    }
+    float fun = PET_GAME_HAPPY_PER_POINT * (float)(score > 0 ? score : 0);
+    if (fun > PET_GAME_HAPPY_MAX) {
+        fun = PET_GAME_HAPPY_MAX;
+    }
+    p->happiness = clamp100(p->happiness + fun);
+    p->energy = clamp100(p->energy - PET_GAME_ENERGY);
+    p->hunger = clamp100(p->hunger - PET_GAME_HUNGER);
+    return true;
+}
+
 const char *pet_mood_name(pet_mood_t m)
 {
     static const char *const names[] = { "NEUTRAL", "HAPPY", "SAD", "HUNGRY", "SLEEPY", "ASLEEP", "SICK", "EGG" };

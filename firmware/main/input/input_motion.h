@@ -1,5 +1,6 @@
 #pragma once
 
+#include <stdbool.h>
 #include "esp_err.h"
 #include "motion.h"
 
@@ -8,3 +9,9 @@
 typedef void (*input_motion_cb_t)(motion_event_t e);
 
 esp_err_t input_motion_start(input_motion_cb_t cb);
+
+/* True once motion runs (a calibration was found). */
+bool input_motion_available(void);
+
+/* Latest screen-frame accel X in g (+ = left edge down). 0 when motion is off. Any task. */
+float input_motion_tilt_x(void);

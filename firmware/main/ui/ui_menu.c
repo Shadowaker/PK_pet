@@ -1,7 +1,7 @@
 #include "ui_menu.h"
 
-#define PANEL_H     206
-#define ROW_H       38
+#define PANEL_H     214
+#define ROW_H       33
 #define SLIDE_MS    180
 #define PANEL_BG    0x23263A
 #define TEXT        0xF2F2F7
@@ -17,6 +17,7 @@ static const struct {
 } k_items[] = {
     [UI_MENU_FEED]  = { "Feed",  0xFFA94D },
     [UI_MENU_PLAY]  = { "Play",  0xFF6B9A },
+    [UI_MENU_GAME]  = { "Game",  0xFFD166 },
     [UI_MENU_CLEAN] = { "Clean", 0x5CC8FF },
     [UI_MENU_SLEEP] = { "Sleep", 0xA78BFA },
     [UI_MENU_STATS] = { "Stats", 0x7FD8BE },

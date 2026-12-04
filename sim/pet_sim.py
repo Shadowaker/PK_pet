@@ -146,6 +146,17 @@ class Pet:
         self.hunger = clamp100(f32(self.hunger - T["PLAY_HUNGER"]))
         return True
 
+    def play_game(self, score):
+        if not self._ok() or self.energy < T["PLAY_MIN_ENERGY"]:
+            return False
+        fun = f32(T["GAME_HAPPY_PER_POINT"] * max(score, 0))
+        if fun > T["GAME_HAPPY_MAX"]:
+            fun = T["GAME_HAPPY_MAX"]
+        self.happiness = clamp100(f32(self.happiness + fun))
+        self.energy = clamp100(f32(self.energy - T["GAME_ENERGY"]))
+        self.hunger = clamp100(f32(self.hunger - T["GAME_HUNGER"]))
+        return True
+
     def clean(self):
         if self.stage == 0:
             return False

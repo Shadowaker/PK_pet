@@ -62,11 +62,12 @@ python3 ui_sim/contact_sheet.py sheet.png f_*.png    # tile frames into one imag
 
 ## Pet logic: host tests and simulator
 
-`firmware/main/pet/` is pure C. Its tests run on the PC (Unity is taken from ESP-IDF):
+The pure-C modules (`pet/`, `input/gesture.c`, `input/motion*.c`, `game/`) have tests that run on
+the PC (Unity is taken from ESP-IDF):
 ```
 cmake -S tests/pet_host -B tests/pet_host/build -G Ninja
 cmake --build tests/pet_host/build
-tests/pet_host/build/pet_tests
+for t in pet_tests gesture_tests motion_cal_tests motion_tests snack_game_tests; do tests/pet_host/build/$t | tail -1; done
 ```
 `sim/pet_sim.py` mirrors the C model and reads its numbers from `pet_tuning.h`:
 ```
