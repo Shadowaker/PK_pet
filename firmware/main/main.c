@@ -19,6 +19,8 @@
 #include "hw_test.h"
 #include "input_motion.h"
 #include "input_touch.h"
+#include "net_time.h"
+#include "net_wifi.h"
 #include "motion_cal_run.h"
 #include "motion_store.h"
 #include "pet_service.h"
@@ -32,7 +34,6 @@ static const char *TAG = "main";
 
 /* Buttons (button timer task: keep short, never block):
  *   PWR click: screen off/on      PLUS click: open/close the menu      BOOT click: back (close)
- *   PLUS held: volume step (0/30/60/100 %, until the Phase 6 settings screen)
  *   PLUS + BOOT held together: new egg.   PLUS/BOOT are ignored while the screen is off. */
 static void on_button(board_btn_id_t id, board_btn_event_t ev, void *ctx)
 {
@@ -55,8 +56,7 @@ static void on_button(board_btn_id_t id, board_btn_event_t ev, void *ctx)
         pet_service_post(PET_EV_NEW_EGG);
     } else if (id == BOARD_BTN_ID_PLUS && ev == BOARD_BTN_EV_CLICK) {
         pet_service_post(PET_EV_BTN_PLUS);
-    } else if (id == BOARD_BTN_ID_PLUS && ev == BOARD_BTN_EV_LONG_PRESS && !held[BOARD_BTN_ID_BOOT]) {
-        pet_service_post(PET_EV_VOLUME_STEP);
+
     } else if (id == BOARD_BTN_ID_BOOT && ev == BOARD_BTN_EV_CLICK) {
         pet_service_post(PET_EV_BTN_BOOT);
     }
@@ -98,6 +98,17 @@ static void on_motion(motion_event_t e)
     case MOTION_BORED:         pet_service_post(PET_EV_BORED); break;
     default:                   break;
     }
+}
+
+/* Wi-Fi state changes (Wi-Fi event task) and the first clock sync (SNTP task) -> pet events */
+static void on_net_state(net_state_t st)
+{
+    pet_service_post_arg(PET_EV_NET_STATE, (int)st);
+}
+
+static void on_time_synced(void)
+{
+    pet_service_post(PET_EV_TIME_SYNCED);
 }
 
 static void nvs_init(void)
@@ -180,6 +191,10 @@ void app_main(void)
         ESP_LOGW(TAG, "motion events off");
     }
     ESP_ERROR_CHECK(game_service_init());
+    net_time_init(on_time_synced);      /* time zone before anything reads the clock */
+    if (net_wifi_start(on_net_state) != ESP_OK) {
+        ESP_LOGE(TAG, "Wi-Fi start failed: running without network");
+    }
     ESP_ERROR_CHECK(board_buttons_init(on_button, NULL));
     ESP_LOGI(TAG, "pet running");
 }

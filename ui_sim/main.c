@@ -8,6 +8,7 @@
  *   --toast TEXT   show a toast message (\n = new line)
  *   --egg P        egg hatching progress 0..1 (with --expr EGG)
  *   --menu / --stats   open the action menu / the stats panel (sample data)
+ *   --settings / --setup   the settings screen / its Wi-Fi setup page (sample data)
  *   --game MS      play the mini-game for MS ms of game time (scripted tilt) before the screenshot
  *   ui_sim                                     live SDL window (needs libsdl2-dev at build time)
  */
@@ -24,6 +25,7 @@
 #include "ui_menu.h"
 #include "ui_stats.h"
 #include "ui_game.h"
+#include "ui_settings.h"
 
 #define SCREEN_W 240
 #define SCREEN_H 240
@@ -38,7 +40,7 @@ static int s_start_expr = -1;
 static int s_touch_x = -1, s_touch_y = -1;
 static char s_toast[160];
 static float s_egg = 0.0f;
-static bool s_menu, s_stats;
+static bool s_menu, s_stats, s_settings, s_setup;
 static int s_game_ms = -1;
 static snack_game_t s_game;
 
@@ -95,6 +97,12 @@ static void face_start(void)
         ui_game_show(true);
         ui_game_render(&s_game);
         lv_timer_create(game_step, 33, NULL);
+    }
+    if (s_settings || s_setup) {
+        ui_settings_create(NULL);
+        const ui_settings_data_t d = { "Connected: HomeNetwork", "14:32  Central Europe (Paris, Berlin, Rome, Madrid)",
+                                       60, 80, s_setup, "Mochi-Setup", "192.168.4.1" };
+        ui_settings_show(&d);
     }
     if (s_stats) {
         const ui_stats_data_t d = { "Mochi", "BABY", "HUNGRY", 135, 21, 64, 55, 38, 92, 1, false };
@@ -242,6 +250,10 @@ int main(int argc, char **argv)
         } else if (strcmp(argv[i], "--game") == 0 && i + 1 < argc) {
             s_game_ms = atoi(argv[++i]);
             ms = (uint32_t)s_game_ms;
+        } else if (strcmp(argv[i], "--settings") == 0) {
+            s_settings = true;
+        } else if (strcmp(argv[i], "--setup") == 0) {
+            s_setup = true;
         } else if (strcmp(argv[i], "--menu") == 0) {
             s_menu = true;
         } else if (strcmp(argv[i], "--stats") == 0) {
@@ -249,7 +261,7 @@ int main(int argc, char **argv)
         } else if (strcmp(argv[i], "--demo") == 0) {
             s_demo = true;
         } else {
-            fprintf(stderr, "usage: %s [--screenshot out.png] [--ms N] [--every N] [--expr NAME] [--demo] [--touch X,Y] [--toast TEXT] [--egg P] [--menu] [--stats] [--game MS]\n", argv[0]);
+            fprintf(stderr, "usage: %s [--screenshot out.png] [--ms N] [--every N] [--expr NAME] [--demo] [--touch X,Y] [--toast TEXT] [--egg P] [--menu] [--stats] [--game MS] [--settings] [--setup]\n", argv[0]);
             return 2;
         }
     }

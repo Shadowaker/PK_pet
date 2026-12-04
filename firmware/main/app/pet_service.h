@@ -25,7 +25,10 @@ typedef enum {
     PET_EV_BTN_PLUS,
     PET_EV_BTN_BOOT,
     PET_EV_BTN_PWR,
-    PET_EV_VOLUME_STEP,    /* PLUS held: next volume step (until the Phase 6 settings screen) */        /* screen off (Mochi dozes off first) / on (Mochi opens its eyes) */
+    PET_EV_SETTINGS,       /* "Settings" in the menu */
+    PET_EV_SETTINGS_ACTION,/* arg = ui_settings_action_t * 1000 + value */
+    PET_EV_NET_STATE,      /* arg = net_state_t */
+    PET_EV_TIME_SYNCED,    /* the clock is set: day/night and catch-up can run */        /* screen off (Mochi dozes off first) / on (Mochi opens its eyes) */
     PET_EV_SHAKE,
     PET_EV_UPSIDE_DOWN,
     PET_EV_RIGHT_SIDE_UP,

@@ -5,6 +5,7 @@
 #include "esp_lvgl_port.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "nvs.h"
 
 static const char *TAG = "power_screen";
 
@@ -44,7 +45,35 @@ static void screen_on(void)
 esp_err_t power_screen_init(uint8_t brightness_percent)
 {
     s_brightness = brightness_percent;
-    return board_display_set_brightness(brightness_percent);
+    nvs_handle_t h;
+    if (nvs_open("screen", NVS_READONLY, &h) == ESP_OK) {
+        int32_t v;
+        if (nvs_get_i32(h, "bright", &v) == ESP_OK && v >= 10 && v <= 100) {
+            s_brightness = (uint8_t)v;
+        }
+        nvs_close(h);
+    }
+    return board_display_set_brightness(s_brightness);
+}
+
+void power_screen_set_brightness(int percent)
+{
+    s_brightness = (uint8_t)(percent < 10 ? 10 : (percent > 100 ? 100 : percent));
+    if (s_on) {
+        board_display_set_brightness(s_brightness);
+    }
+    nvs_handle_t h;
+    if (nvs_open("screen", NVS_READWRITE, &h) == ESP_OK) {
+        nvs_set_i32(h, "bright", s_brightness);
+        nvs_commit(h);
+        nvs_close(h);
+    }
+    ESP_LOGI(TAG, "brightness %u%%", s_brightness);
+}
+
+int power_screen_get_brightness(void)
+{
+    return s_brightness;
 }
 
 void power_screen_set(bool on)

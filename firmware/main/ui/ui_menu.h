@@ -11,6 +11,7 @@ typedef enum {
     UI_MENU_CLEAN,
     UI_MENU_SLEEP,   /* shows "Wake" when the pet is asleep */
     UI_MENU_STATS,
+    UI_MENU_SETTINGS,
     UI_MENU_CLOSED,  /* closed by a swipe down on the menu */
     UI_MENU_COUNT,
 } ui_menu_item_t;

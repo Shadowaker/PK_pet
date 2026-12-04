@@ -25,12 +25,17 @@ idf_component_register(
          "app/game_service.c"
          "audio/sfx_synth.c"
          "audio/audio_service.c"
+         "net/net_wifi.c"
+         "net/net_portal.c"
+         "net/net_time.c"
+         "ui/ui_settings.c"
          "game/snack_game.c"
          "ui/ui_game.c"
          "hw_test/hw_test.c"
          "power/power_screen.c"
-    INCLUDE_DIRS "." "board" "ui" "pet" "hw_test" "power" "app" "input" "game" "audio"
+    INCLUDE_DIRS "." "board" "ui" "pet" "hw_test" "power" "app" "input" "game" "audio" "net"
     PRIV_REQUIRES esp_driver_i2c esp_driver_gpio esp_driver_spi esp_driver_ledc esp_driver_i2s
                   esp_lcd esp_adc esp_timer nvs_flash
+                  esp_wifi esp_netif esp_event esp_http_server dns_server
 )
 target_compile_options(${COMPONENT_LIB} PRIVATE -Wall -Wextra -Werror)

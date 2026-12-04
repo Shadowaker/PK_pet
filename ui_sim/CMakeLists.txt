@@ -43,6 +43,7 @@ add_executable(ui_sim
     ${FW_MAIN}/ui/ui_menu.c
     ${FW_MAIN}/ui/ui_stats.c
     ${FW_MAIN}/ui/ui_game.c
+    ${FW_MAIN}/ui/ui_settings.c
     ${FW_MAIN}/game/snack_game.c
 )
 target_include_directories(ui_sim PRIVATE ${FW_MAIN}/ui ${FW_MAIN}/pet ${FW_MAIN}/game)

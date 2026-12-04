@@ -39,3 +39,9 @@ CONFIG_FREERTOS_HZ=1000
 # pool: transformed objects (the angry face's tilted lids) need ~37 kB layers, and the pool ran
 # out once the menu, stats and game screens existed -> StoreProhibited crash in LVGL drawing.
 CONFIG_LV_USE_CLIB_MALLOC=y
+
+# Wi-Fi (Phase 6): network buffers may live in PSRAM; enough sockets and header room for the
+# setup page (phones send long headers; DNS + HTTP + captive-portal probes)
+CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
+CONFIG_LWIP_MAX_SOCKETS=16
+CONFIG_HTTPD_MAX_REQ_HDR_LEN=1024

@@ -11,3 +11,8 @@ esp_err_t power_screen_init(uint8_t brightness_percent);
 
 void power_screen_set(bool on);
 bool power_screen_is_on(void);
+
+/* Backlight level 10..100 %, saved to NVS ("screen"/"bright"); power_screen_init's value is the
+ * default until one is saved. */
+void power_screen_set_brightness(int percent);
+int power_screen_get_brightness(void);

@@ -7,6 +7,9 @@
 #include "game_service.h"
 #include "input_motion.h"
 #include "ui_face.h"
+#include "ui_settings.h"
+#include "net_time.h"
+#include "net_wifi.h"
 #include "ui_menu.h"
 #include "ui_stats.h"
 #include "ui_toast.h"
@@ -60,6 +63,8 @@ static pet_mood_t s_shown_mood = (pet_mood_t)-1;
 static bool s_dark;                      /* screen off: the face stays "asleep" */
 static uint32_t s_next_blend_ms;         /* one-off blend time for the next mood change */
 static int64_t s_last_snore_us;
+static int64_t s_boot_us;                /* when the service started: uptime already simulated */
+static bool s_caught_up;                 /* catch-up done (at boot or at the first clock sync) */
 static int64_t s_last_call_us;
 static pet_mood_t s_last_call_mood = (pet_mood_t)-1;
 static int64_t s_pokes_us[POKE_ANNOYED];   /* times of the last pokes (ring) */
@@ -138,6 +143,11 @@ static void mark_dirty(void)
 /* ------------------------------------------------------------------ face */
 
 /* LVGL lock for the pet task; logs when LVGL is busy for too long (the change is then lost). */
+static void ui_lock_release(void)
+{
+    lvgl_port_unlock();
+}
+
 static bool ui_lock(const char *what)
 {
     if (lvgl_port_lock(100)) {
@@ -253,9 +263,10 @@ static bool close_overlays(void)
 {
     bool was_open = false;
     if (ui_lock("close overlays")) {
-        was_open = ui_menu_is_open() || ui_stats_is_open();
+        was_open = ui_menu_is_open() || ui_stats_is_open() || ui_settings_is_open();
         ui_menu_close();
         ui_stats_hide();
+        ui_settings_hide();
         lvgl_port_unlock();
     }
     return was_open;
@@ -409,6 +420,126 @@ static void screen_button(void)
     }
 }
 
+/* ------------------------------------------------------------------ settings, Wi-Fi, clock */
+
+static void show_settings(void)
+{
+    char wifi[64], clock[48], ssid[33];
+    const net_state_t st = net_wifi_state();
+    net_wifi_ssid(ssid, sizeof(ssid));
+    switch (st) {
+    case NET_CONNECTED:  snprintf(wifi, sizeof(wifi), "Connected: %s", ssid); break;
+    case NET_CONNECTING: snprintf(wifi, sizeof(wifi), "Connecting to %s...", ssid); break;
+    case NET_OFFLINE:    snprintf(wifi, sizeof(wifi), "Can't reach %s", ssid); break;
+    default:             snprintf(wifi, sizeof(wifi), "Not set up"); break;
+    }
+    time_t now;
+    if (net_time_valid()) {
+        now = time(NULL);
+        struct tm lt;
+        localtime_r(&now, &lt);
+        strftime(clock, sizeof(clock), "%H:%M  %a %e %b", &lt);
+    } else {
+        snprintf(clock, sizeof(clock), "not set (needs Wi-Fi)");
+    }
+    const ui_settings_data_t d = {
+        .wifi = wifi, .clock = clock, .volume = audio_get_volume(), .brightness = power_screen_get_brightness(),
+        .setup_mode = st == NET_SETUP_MODE, .setup_ssid = NET_SETUP_AP_SSID, .setup_ip = NET_SETUP_AP_IP,
+    };
+    if (ui_lock("settings")) {
+        ui_menu_close();
+        ui_stats_hide();
+        ui_settings_show(&d);
+        ui_lock_release();
+    }
+}
+
+static bool settings_open(void)
+{
+    bool open = false;
+    if (ui_lock("settings check")) {
+        open = ui_settings_is_open();
+        ui_lock_release();
+    }
+    return open;
+}
+
+static void new_egg(void)
+{
+    pet_init(&s_pet, PET_NAME, esp_random());
+    ESP_LOGW(TAG, "new egg requested: old pet replaced");
+    time_t now;
+    if (clock_valid(&now)) {
+        s_pet.last_update_epoch = now;
+    }
+    save();
+    close_overlays();
+    s_reaction_until_us = 0;
+    s_shown_mood = (pet_mood_t)-1;
+    show_mood_if_changed();
+}
+
+static void settings_action(int arg)
+{
+    const ui_settings_action_t a = (ui_settings_action_t)(arg / 1000);
+    const int v = arg % 1000;
+    switch (a) {
+    case UI_SET_WIFI_SETUP:
+        net_wifi_setup_start();     /* scans first: takes a couple of seconds */
+        show_settings();
+        break;
+    case UI_SET_WIFI_CANCEL:
+        net_wifi_setup_stop();
+        show_settings();
+        break;
+    case UI_SET_VOLUME:
+        audio_set_volume(v);
+        audio_play(SFX_CHIRP);
+        break;
+    case UI_SET_BRIGHTNESS:
+        power_screen_set_brightness(v);
+        break;
+    case UI_SET_RESET_PET:
+        new_egg();
+        break;
+    case UI_SET_CLOSE:
+        if (net_wifi_state() == NET_SETUP_MODE) {
+            net_wifi_setup_stop();  /* leaving the screen ends setup mode */
+        }
+        break;
+    }
+}
+
+/* The clock just became valid (first SNTP sync after boot): apply the time Mochi was switched
+ * off, i.e. since the last saved update minus what already ran since boot. */
+static void clock_arrived(void)
+{
+    time_t now;
+    if (!clock_valid(&now)) {
+        return;
+    }
+    if (!s_caught_up && s_pet.last_update_epoch > 0) {
+        const int64_t ran_s = (esp_timer_get_time() - s_boot_us) / 1000000;
+        const int64_t off_s = (int64_t)now - s_pet.last_update_epoch - ran_s;
+        if (off_s > 60) {
+            const time_t off_start = (time_t)(s_pet.last_update_epoch);
+            struct tm lt;
+            localtime_r(&off_start, &lt);
+            s_pet.last_update_epoch = (int64_t)now - off_s;
+            const uint32_t m = pet_catch_up(&s_pet, now, lt.tm_hour * 60 + lt.tm_min);
+            ESP_LOGI(TAG, "clock set: caught up %lu minutes of being switched off", (unsigned long)m);
+            mark_dirty();
+            s_shown_mood = (pet_mood_t)-1;
+        }
+    }
+    s_caught_up = true;
+    s_pet.last_update_epoch = now;
+    mark_dirty();
+    if (settings_open()) {
+        show_settings();
+    }
+}
+
 static void game_request(void)
 {
     if (!input_motion_available()) {
@@ -442,20 +573,6 @@ static void handle(pet_event_t ev, int arg)
     case PET_EV_BTN_PWR:
         screen_button();
         break;
-    case PET_EV_VOLUME_STEP: {
-        static const int steps[] = { 0, 30, 60, 100 };
-        const int n = sizeof(steps) / sizeof(steps[0]);
-        int i = 0;
-        while (i < n && steps[i] <= audio_get_volume()) {
-            i++;
-        }
-        audio_set_volume(steps[i % n]);
-        char buf[24];
-        snprintf(buf, sizeof(buf), audio_get_volume() ? "Volume %d%%" : "Sound off", audio_get_volume());
-        toast(buf);
-        audio_play(SFX_CHIRP);
-        break;
-    }
     case PET_EV_GAME_REQUEST:
         game_request();
         break;
@@ -473,13 +590,27 @@ static void handle(pet_event_t ev, int arg)
         show_stats();
         break;
     case PET_EV_NEW_EGG:
-        pet_init(&s_pet, PET_NAME, esp_random());
-        ESP_LOGW(TAG, "new egg requested: old pet replaced");
-        save();
-        close_overlays();
-        s_reaction_until_us = 0;
-        s_shown_mood = (pet_mood_t)-1;
-        show_mood_if_changed();
+        new_egg();
+        break;
+    case PET_EV_SETTINGS:
+        show_settings();
+        break;
+    case PET_EV_SETTINGS_ACTION:
+        settings_action(arg);
+        break;
+    case PET_EV_NET_STATE:
+        if (arg == NET_CONNECTED) {
+            net_time_start_sync();
+            if (settings_open()) {
+                toast("Wi-Fi connected!");
+            }
+        }
+        if (settings_open()) {
+            show_settings();
+        }
+        break;
+    case PET_EV_TIME_SYNCED:
+        clock_arrived();
         break;
     case PET_EV_TAP:
         if (!close_overlays()) {
@@ -498,6 +629,9 @@ static void handle(pet_event_t ev, int arg)
     case PET_EV_SWIPE_DOWN:
     case PET_EV_BTN_BOOT:
         close_overlays();
+        if (net_wifi_state() == NET_SETUP_MODE) {
+            net_wifi_setup_stop();
+        }
         break;
     case PET_EV_STROKE:
         do_action(PET_EV_STROKE);
@@ -647,6 +781,13 @@ static void pet_task(void *arg)
         }
         tick(); /* cheap: pet time only moves in whole seconds, minutes inside pet_update */
         const int64_t now_us = esp_timer_get_time();
+        static int64_t last_settings_us;
+        if (now_us - last_settings_us >= 5000000) {
+            last_settings_us = now_us;
+            if (net_wifi_state() != NET_SETUP_MODE && settings_open()) {
+                show_settings();   /* clock and Wi-Fi status stay current */
+            }
+        }
         if (now_us - last_log_us >= (int64_t)LOG_EVERY_MS * 1000) {
             last_log_us = now_us;
             log_stats();
@@ -662,14 +803,22 @@ static void on_menu(ui_menu_item_t item)
         [UI_MENU_FEED] = PET_EV_FEED, [UI_MENU_PLAY] = PET_EV_PLAY, [UI_MENU_GAME] = PET_EV_GAME_REQUEST,
         [UI_MENU_CLEAN] = PET_EV_CLEAN,
         [UI_MENU_SLEEP] = PET_EV_SLEEP_TOGGLE, [UI_MENU_STATS] = PET_EV_SHOW_STATS,
+        [UI_MENU_SETTINGS] = PET_EV_SETTINGS,
     };
     if (item < UI_MENU_CLOSED) {
         pet_service_post(map[item]);
     }
 }
 
+/* Settings screen (LVGL task): becomes an event for the pet task. */
+static void on_settings(ui_settings_action_t action, int value)
+{
+    pet_service_post_arg(PET_EV_SETTINGS_ACTION, (int)action * 1000 + value);
+}
+
 esp_err_t pet_service_start(void)
 {
+    s_boot_us = esp_timer_get_time();
     if (load()) {
         ESP_LOGI(TAG, "loaded %s from flash", s_pet.name);
         time_t now;
@@ -680,6 +829,7 @@ esp_err_t pet_service_start(void)
             const uint32_t m = pet_catch_up(&s_pet, now, s_pet.last_update_epoch > 0 ? lt.tm_hour * 60 + lt.tm_min
                                                                                     : PET_MINUTE_UNKNOWN);
             ESP_LOGI(TAG, "caught up %lu minutes", (unsigned long)m);
+            s_caught_up = true;
         } else {
             ESP_LOGI(TAG, "clock not set: resuming without catch-up");
         }
@@ -699,6 +849,7 @@ esp_err_t pet_service_start(void)
     if (lvgl_port_lock(0)) {
         ui_menu_create(on_menu);
         ui_stats_create(NULL);
+        ui_settings_create(on_settings);
         lvgl_port_unlock();
     }
     log_stats();
