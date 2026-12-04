@@ -22,3 +22,15 @@ CONFIG_CODEC_I2C_BACKWARD_COMPATIBLE=n
 CONFIG_LV_FONT_MONTSERRAT_14=y
 CONFIG_LV_FONT_MONTSERRAT_20=y
 CONFIG_LV_FONT_MONTSERRAT_28=y
+
+# -O2: LVGL's software renderer is the frame-time bottleneck (Phase 2 measurements)
+CONFIG_COMPILER_OPTIMIZATION_PERF=y
+
+# Check for redraws every 16 ms: the face animates at ~30 fps on its own timer; with a
+# 33 ms refresh period the two clocks beat and only ~25 fps reach the screen.
+# LVGL only renders when something changed, so idle cost does not grow.
+CONFIG_LV_DEF_REFR_PERIOD=16
+
+# 1 ms FreeRTOS tick (as Waveshare 06_esp-brookesia/sdkconfig): with 10 ms ticks the LVGL task
+# wakes on 10 ms steps and a 33 ms frame becomes 40 ms (25 fps).
+CONFIG_FREERTOS_HZ=1000

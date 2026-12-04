@@ -4,6 +4,8 @@
 #include "board_touch.h"
 
 #include "esp_log.h"
+#include "esp_timer.h"
+#include "sdkconfig.h"
 #include "esp_lvgl_port.h"
 
 static const char *TAG = "ui_lvgl";
@@ -13,6 +15,40 @@ static const char *TAG = "ui_lvgl";
 #define DRAW_BUF_LINES 40
 
 static lv_display_t *s_disp;
+
+#ifdef CONFIG_PET_UI_STATS
+#define STATS_PERIOD_MS 5000
+static int64_t s_refr_start_us;
+static uint32_t s_frames;
+static int64_t s_sum_us, s_max_us;
+
+static void on_refr(lv_event_t *e)
+{
+    const int64_t now = esp_timer_get_time();
+    if (lv_event_get_code(e) == LV_EVENT_REFR_START) {
+        s_refr_start_us = now;
+        return;
+    }
+    const int64_t d = now - s_refr_start_us;
+    s_frames++;
+    s_sum_us += d;
+    if (d > s_max_us) {
+        s_max_us = d;
+    }
+}
+
+static void log_stats(lv_timer_t *t)
+{
+    (void)t;
+    if (s_frames > 0) {
+        ESP_LOGI(TAG, "ui: %.1f refreshes/s, refresh avg %.1f ms, worst %.1f ms",
+                 s_frames * 1000.0 / STATS_PERIOD_MS, s_sum_us / 1000.0 / s_frames, s_max_us / 1000.0);
+    }
+    s_frames = 0;
+    s_sum_us = 0;
+    s_max_us = 0;
+}
+#endif
 static lv_indev_t *s_touch;
 
 esp_err_t ui_lvgl_init(void)
@@ -49,6 +85,15 @@ esp_err_t ui_lvgl_init(void)
         ESP_LOGE(TAG, "add touch failed");
         return ESP_FAIL;
     }
+#ifdef CONFIG_PET_UI_STATS
+    /* LVGL objects are touched here before any screen exists; the port task is not drawing yet. */
+    if (lvgl_port_lock(0)) {
+        lv_display_add_event_cb(s_disp, on_refr, LV_EVENT_REFR_START, NULL);
+        lv_display_add_event_cb(s_disp, on_refr, LV_EVENT_REFR_READY, NULL);
+        lv_timer_create(log_stats, STATS_PERIOD_MS, NULL);
+        lvgl_port_unlock();
+    }
+#endif
     ESP_LOGI(TAG, "LVGL %d.%d.%d ready", lv_version_major(), lv_version_minor(), lv_version_patch());
     return ESP_OK;
 }

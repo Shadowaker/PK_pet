@@ -34,8 +34,9 @@
 
 /* ---------------------------------------------------------------- Display: ST7789, 240x240, SPI
  * FACTORY/bsp_display.h:10-21, BSP/esp32_s3_touch_lcd_1_54.h:96-104.
- * Pixel clock: the factory BSP uses 40 MHz (proven on this board in Phase 0);
- * the brookesia BSP says 80 MHz (BSP/esp32_s3_touch_lcd_1_54.h:461). We start at 40 MHz. */
+ * Pixel clock: the factory BSP uses 40 MHz (FACTORY/bsp_display.h:10); the brookesia BSP says
+ * 80 MHz (BSP/esp32_s3_touch_lcd_1_54.h:461). 80 MHz was tried in Phase 2 and did not change
+ * frame times (rendering, not SPI, is the bottleneck), so we keep the factory's 40 MHz. */
 #define BOARD_LCD_SPI_HOST      SPI2_HOST
 #define BOARD_LCD_SCLK          GPIO_NUM_38
 #define BOARD_LCD_MOSI          GPIO_NUM_39

@@ -41,5 +41,6 @@ void ui_demo_start(void)
     lv_timer_pause(s_hide);
 
     lv_obj_set_clickable(scr, true);
-    lv_obj_add_event_cb(scr, on_click, LV_EVENT_CLICKED, NULL);
+    /* SHORT_CLICKED: a quick tap only, so dragging a finger around (eyes follow it) does not cycle */
+    lv_obj_add_event_cb(scr, on_click, LV_EVENT_SHORT_CLICKED, NULL);
 }

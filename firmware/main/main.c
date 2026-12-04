@@ -67,6 +67,7 @@ void app_main(void)
     }
     ui_face_seed(esp_random());
     ui_face_create(lv_screen_active());
+    ui_face_set_expression((ui_expr_t)CONFIG_PET_UI_START_EXPR);
     ui_demo_start(); /* Phase 2: tap to cycle expressions */
     lvgl_port_unlock();
     board_display_set_brightness(80);

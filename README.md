@@ -44,3 +44,18 @@ idf.py build
 idf.py -p /dev/ttyACM0 flash monitor
 ```
 If the board doesn't show up as a port: hold BOOT, plug in USB, release BOOT.
+
+## Desktop UI simulator (`ui_sim/`)
+
+Builds the firmware's LVGL UI (`firmware/main/ui/`) for the PC, using the same LVGL sources
+(run `idf.py reconfigure` in `firmware/` once so `managed_components/` exists).
+For the window you need SDL2: `sudo apt install libsdl2-dev`.
+```
+cmake -S ui_sim -B ui_sim/build -G Ninja
+cmake --build ui_sim/build
+ui_sim/build/ui_sim                                   # window, 2x zoom, mouse = finger
+ui_sim/build/ui_sim --screenshot face.png --ms 1500   # headless PNG after 1.5 s of UI time
+ui_sim/build/ui_sim --screenshot 'f_%04d.png' --ms 6000 --every 100   # frame sequence
+#   more options: --expr NAME   --demo   --touch X,Y
+python3 ui_sim/contact_sheet.py sheet.png f_*.png    # tile frames into one image
+```

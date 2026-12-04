@@ -4,6 +4,7 @@
  *                                              save a frame every 100 ms (path is a printf pattern)
  *   --expr NAME    start in an expression (HAPPY, SAD, ...)
  *   --demo         change to the next expression every 1.5 s (UI time)
+ *   --touch X,Y    a finger held at X,Y from 200 ms on (headless only)
  *   ui_sim                                     live SDL window (needs libsdl2-dev at build time)
  */
 #include <stdbool.h>
@@ -26,6 +27,16 @@ static uint16_t s_fb[SCREEN_W * SCREEN_H];      /* RGB565, like the board */
 static uint16_t s_draw_buf[SCREEN_W * SCREEN_H];
 static uint32_t s_now_ms;                       /* simulated clock: deterministic screenshots */
 static int s_start_expr = -1;
+static int s_touch_x = -1, s_touch_y = -1;
+
+static void fake_finger_read(lv_indev_t *indev, lv_indev_data_t *data)
+{
+    (void)indev;
+    const bool down = s_touch_x >= 0 && s_now_ms >= 200;
+    data->point.x = down ? s_touch_x : 0;
+    data->point.y = down ? s_touch_y : 0;
+    data->state = down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+}
 static bool s_demo;
 
 #define DEMO_STEP_MS 1500
@@ -83,6 +94,9 @@ static int run_screenshot(const char *path, uint32_t ms, uint32_t every)
     lv_display_set_color_format(disp, LV_COLOR_FORMAT_RGB565);
     lv_display_set_buffers(disp, s_draw_buf, NULL, sizeof(s_draw_buf), LV_DISPLAY_RENDER_MODE_PARTIAL);
     lv_display_set_flush_cb(disp, flush_to_fb);
+    lv_indev_t *finger = lv_indev_create();
+    lv_indev_set_type(finger, LV_INDEV_TYPE_POINTER);
+    lv_indev_set_read_cb(finger, fake_finger_read);
 
     face_start();
 
@@ -159,10 +173,15 @@ int main(int argc, char **argv)
                 fprintf(stderr, "ui_sim: unknown expression %s\n", name);
                 return 2;
             }
+        } else if (strcmp(argv[i], "--touch") == 0 && i + 1 < argc) {
+            if (sscanf(argv[++i], "%d,%d", &s_touch_x, &s_touch_y) != 2) {
+                fprintf(stderr, "ui_sim: --touch wants X,Y\n");
+                return 2;
+            }
         } else if (strcmp(argv[i], "--demo") == 0) {
             s_demo = true;
         } else {
-            fprintf(stderr, "usage: %s [--screenshot out.png] [--ms N] [--every N] [--expr NAME] [--demo]\n", argv[0]);
+            fprintf(stderr, "usage: %s [--screenshot out.png] [--ms N] [--every N] [--expr NAME] [--demo] [--touch X,Y]\n", argv[0]);
             return 2;
         }
     }

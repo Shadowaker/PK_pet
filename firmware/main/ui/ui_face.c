@@ -45,6 +45,8 @@
 #define LOOK_MAX_X        10
 #define LOOK_MAX_Y        14
 #define LOOK_EASE         0.18f
+#define FOLLOW_GAIN       0.12f        /* pupil px per px of finger distance from the eye */
+#define FOLLOW_EASE       0.35f        /* faster than idle glances: feels attached to the finger */
 #define BREATH_PERIOD_MS  4000
 #define BREATH_AMP_PX     3
 #define SPIRAL_DEG_PER_S  360
@@ -134,13 +136,16 @@ static struct {
     uint32_t rng;
     uint32_t next_blink_ms, blink_start_ms;
     bool blinking;
-    float look_x, look_y, target_x, target_y;
+    float look_x[2], look_y[2], target_x[2], target_y[2];   /* per eye */
+    bool finger_down;
+    lv_point_t finger;                                      /* screen coordinates */
     uint32_t next_look_ms;
 } s_face = { .rng = 0x6D6F6368u /* "moch" */ };
 
 /* ------------------------------------------------------------------ helpers */
 
 static void ui_face_tick(lv_timer_t *timer);
+static void on_touch(lv_event_t *e);
 
 void ui_face_seed(uint32_t seed)
 {
@@ -336,6 +341,11 @@ void ui_face_create(lv_obj_t *parent)
     s_face.next_blink_ms = now + (uint32_t)rnd_range(BLINK_GAP_MIN_MS, BLINK_GAP_MAX_MS);
     s_face.next_look_ms = now + (uint32_t)rnd_range(LOOK_GAP_MIN_MS, LOOK_GAP_MAX_MS);
 
+    lv_obj_set_clickable(parent, true);
+    lv_obj_add_event_cb(parent, on_touch, LV_EVENT_PRESSED, NULL);
+    lv_obj_add_event_cb(parent, on_touch, LV_EVENT_PRESSING, NULL);
+    lv_obj_add_event_cb(parent, on_touch, LV_EVENT_RELEASED, NULL);
+    lv_obj_add_event_cb(parent, on_touch, LV_EVENT_PRESS_LOST, NULL);
     lv_timer_create(ui_face_tick, FRAME_MS, NULL);
     ui_face_tick(NULL);
 }
@@ -430,22 +440,49 @@ static float update_blink(uint32_t now, bool allowed)
 
 static void update_look(uint32_t now, bool allowed)
 {
-    if ((int32_t)(now - s_face.next_look_ms) >= 0) {
-        if (!allowed || rnd_range(0, 99) < LOOK_CENTER_PCT) {
-            s_face.target_x = 0;
-            s_face.target_y = 0;
-        } else {
-            s_face.target_x = (float)rnd_range(-LOOK_MAX_X, LOOK_MAX_X);
-            s_face.target_y = (float)rnd_range(-LOOK_MAX_Y, LOOK_MAX_Y);
+    float ease = LOOK_EASE;
+    if (s_face.finger_down) {
+        /* Each eye looks at the finger on its own (close to the face -> slightly cross-eyed). */
+        for (int i = 0; i < 2; i++) {
+            lv_area_t a;
+            lv_obj_get_coords(s_face.eye[i].white, &a);
+            const float dx = (float)(s_face.finger.x - (a.x1 + a.x2) / 2);
+            const float dy = (float)(s_face.finger.y - (a.y1 + a.y2) / 2);
+            s_face.target_x[i] = clampf(dx * FOLLOW_GAIN, -LOOK_MAX_X, LOOK_MAX_X);
+            s_face.target_y[i] = clampf(dy * FOLLOW_GAIN, -LOOK_MAX_Y, LOOK_MAX_Y);
+        }
+        ease = FOLLOW_EASE;
+        s_face.next_look_ms = now + LOOK_GAP_MIN_MS; /* after release, stay a moment before glancing */
+    } else if ((int32_t)(now - s_face.next_look_ms) >= 0 || !allowed) {
+        float tx = 0, ty = 0;
+        if (allowed && rnd_range(0, 99) >= LOOK_CENTER_PCT) {
+            tx = (float)rnd_range(-LOOK_MAX_X, LOOK_MAX_X);
+            ty = (float)rnd_range(-LOOK_MAX_Y, LOOK_MAX_Y);
+        }
+        for (int i = 0; i < 2; i++) {
+            s_face.target_x[i] = tx;
+            s_face.target_y[i] = ty;
         }
         s_face.next_look_ms = now + (uint32_t)rnd_range(LOOK_GAP_MIN_MS, LOOK_GAP_MAX_MS);
     }
-    if (!allowed) {
-        s_face.target_x = 0;
-        s_face.target_y = 0;
+    for (int i = 0; i < 2; i++) {
+        s_face.look_x[i] += (s_face.target_x[i] - s_face.look_x[i]) * ease;
+        s_face.look_y[i] += (s_face.target_y[i] - s_face.look_y[i]) * ease;
     }
-    s_face.look_x += (s_face.target_x - s_face.look_x) * LOOK_EASE;
-    s_face.look_y += (s_face.target_y - s_face.look_y) * LOOK_EASE;
+}
+
+static void on_touch(lv_event_t *e)
+{
+    const lv_event_code_t code = lv_event_get_code(e);
+    if (code == LV_EVENT_PRESSED || code == LV_EVENT_PRESSING) {
+        lv_indev_t *indev = lv_indev_active();
+        if (indev != NULL) {
+            lv_indev_get_point(indev, &s_face.finger);
+            s_face.finger_down = true;
+        }
+    } else {
+        s_face.finger_down = false;
+    }
 }
 
 /* Setters that skip LVGL calls when nothing changed (keeps redraw areas small). */
@@ -453,6 +490,43 @@ static void set_y(lv_obj_t *o, int32_t y)
 {
     if (lv_obj_get_y(o) != y) {
         lv_obj_set_y(o, y);
+    }
+}
+
+static void align(lv_obj_t *o, lv_align_t a, int32_t x, int32_t y)
+{
+    if (lv_obj_get_style_align(o, 0) != a || lv_obj_get_style_x(o, 0) != x || lv_obj_get_style_y(o, 0) != y) {
+        lv_obj_align(o, a, x, y);
+    }
+}
+
+static void set_pos(lv_obj_t *o, int32_t x, int32_t y)
+{
+    if (lv_obj_get_style_x(o, 0) != x || lv_obj_get_style_y(o, 0) != y) {
+        lv_obj_set_pos(o, x, y);
+    }
+}
+
+static void set_arc(lv_obj_t *a, int32_t start, int32_t end)
+{
+    start = (start % 360 + 360) % 360;
+    end = (end % 360 + 360) % 360;
+    if ((int32_t)lv_arc_get_angle_start(a) != start || (int32_t)lv_arc_get_angle_end(a) != end) {
+        lv_arc_set_angles(a, start, end);
+    }
+}
+
+static void set_arc_rotation(lv_obj_t *a, int32_t rot)
+{
+    if (lv_arc_get_rotation(a) != rot) {
+        lv_arc_set_rotation(a, rot);
+    }
+}
+
+static void set_text_opa(lv_obj_t *o, lv_opa_t opa)
+{
+    if (lv_obj_get_style_text_opa(o, 0) != opa) {
+        lv_obj_set_style_text_opa(o, opa, 0);
     }
 }
 
@@ -486,8 +560,6 @@ static void draw_eyes(const expr_params_t *p, float blink, uint32_t now)
     const int pd = (int)lroundf(PUPIL_D * p->pupil);
     const int max_x = (EYE_W - pd) / 2 - 4;
     const int max_y = (eh - pd) / 2 - 6;
-    const int px = (int)lroundf(clampf(s_face.look_x, (float)-max_x, (float)max_x));
-    const int py = (int)lroundf(clampf(s_face.look_y + p->gaze_y, (float)-max_y, (float)max_y));
     const bool hearts = p->extras & EX_HEARTS;
     const bool spirals = p->extras & EX_SPIRALS;
     const int32_t spin = (int32_t)((now * SPIRAL_DEG_PER_S / 1000) % 360);
@@ -495,25 +567,27 @@ static void draw_eyes(const expr_params_t *p, float blink, uint32_t now)
     for (int i = 0; i < 2; i++) {
         eye_t *e = &s_face.eye[i];
         const int side = i == 0 ? -1 : 1;
+        const int px = (int)lroundf(clampf(s_face.look_x[i], (float)-max_x, (float)max_x));
+        const int py = (int)lroundf(clampf(s_face.look_y[i] + p->gaze_y, (float)-max_y, (float)max_y));
         if (lv_obj_get_style_height(e->white, 0) != eh) {
             lv_obj_set_height(e->white, eh);
-            lv_obj_align(e->white, LV_ALIGN_CENTER, side * EYE_DX, EYE_Y);
+            align(e->white, LV_ALIGN_CENTER, side * EYE_DX, EYE_Y);
         }
 
         set_hidden(e->pupil, hearts || spirals);
         if (!hearts && !spirals) {
             set_size(e->pupil, pd, pd);
-            lv_obj_align(e->pupil, LV_ALIGN_CENTER, px, 4 + py);
+            align(e->pupil, LV_ALIGN_CENTER, px, 4 + py);
         }
         set_hidden(e->heart, !hearts);
         if (hearts) {
             /* little heartbeat bob */
-            lv_obj_align(e->heart, LV_ALIGN_CENTER, px / 2, 2 + ((now / 300) % 2 ? -1 : 1));
+            align(e->heart, LV_ALIGN_CENTER, px / 2, 2 + ((now / 300) % 2 ? -1 : 1));
         }
         for (int k = 0; k < 3; k++) {
             set_hidden(e->spiral[k], !spirals);
             if (spirals) {
-                lv_arc_set_rotation(e->spiral[k], (int32_t)((side * spin + k * 120 + 360) % 360));
+                set_arc_rotation(e->spiral[k], (int32_t)((side * spin + k * 120 + 360) % 360));
             }
         }
 
@@ -527,11 +601,20 @@ static void draw_eyes(const expr_params_t *p, float blink, uint32_t now)
         set_hidden(e->lid, !lid_visible);
         if (lid_visible) {
             set_size(e->lid, LID_W, eh);
-            lv_obj_set_style_transform_pivot_x(e->lid, LID_W / 2, 0);
-            lv_obj_set_style_transform_pivot_y(e->lid, eh, 0);
-            lv_obj_set_pos(e->lid, -(LID_W - EYE_W) / 2 - EYE_RIM, -eh + (int32_t)lroundf(closed * eh) - EYE_RIM);
+            if (lv_obj_get_style_transform_pivot_y(e->lid, 0) != eh) {
+                lv_obj_set_style_transform_pivot_x(e->lid, LID_W / 2, 0);
+                lv_obj_set_style_transform_pivot_y(e->lid, eh, 0);
+            }
+            set_pos(e->lid, -(LID_W - EYE_W) / 2 - EYE_RIM, -eh + (int32_t)lroundf(closed * eh) - EYE_RIM);
         }
         set_bg(e->lid, p->body);
+        /* Clipping to the eye's oval makes LVGL render the eye through a layer: costly when
+         * something inside changes every frame (spirals). Only clip while lid or pupil can
+         * cross the edge. */
+        const bool clip = lid_visible || !spirals;
+        if (lv_obj_get_style_clip_corner(e->white, 0) != clip) {
+            lv_obj_set_style_clip_corner(e->white, clip, 0);
+        }
         const lv_color_t rim = lv_color_hex(p->body);
         if (!lv_color_eq(lv_obj_get_style_border_color(e->white, 0), rim)) {
             lv_obj_set_style_border_color(e->white, rim, 0);
@@ -566,15 +649,15 @@ static void draw_mouth(const expr_params_t *p, uint32_t now)
         const int cy = (int)lroundf(c > 0 ? MOUTH_Y - r * cosf(half) : MOUTH_Y + r * cosf(half));
         const int mid = c > 0 ? 90 : 270;
         set_size(s_face.mouth_line, 2 * r, 2 * r);
-        lv_arc_set_angles(s_face.mouth_line, (int32_t)lroundf(mid - span / 2), (int32_t)lroundf(mid + span / 2));
-        lv_obj_align(s_face.mouth_line, LV_ALIGN_CENTER, 0, cy);
+        set_arc(s_face.mouth_line, (int32_t)lroundf(mid - span / 2), (int32_t)lroundf(mid + span / 2));
+        align(s_face.mouth_line, LV_ALIGN_CENTER, 0, cy);
     } else {
         set_hidden(s_face.mouth_line, true);
         set_hidden(s_face.mouth_open, false);
         const int w = (int)lroundf(22.0f + 18.0f * open + 10.0f * fmaxf(p->curve, 0.0f));
         const int h = (int)lroundf(6.0f + 30.0f * open);
         set_size(s_face.mouth_open, w, h);
-        lv_obj_align(s_face.mouth_open, LV_ALIGN_CENTER, 0, MOUTH_Y + h / 2 - 4);
+        align(s_face.mouth_open, LV_ALIGN_CENTER, 0, MOUTH_Y + h / 2 - 4);
         /* Smiling: the oval is up to twice as tall and shifted up, so the box shows only its
          * bottom half -> flat top, round bottom (a "D" laugh). Not smiling: a plain oval "O". */
         const float smile = clampf(p->curve, 0.0f, 1.0f);
@@ -582,13 +665,13 @@ static void draw_mouth(const expr_params_t *p, uint32_t now)
         set_size(s_face.mouth_shape, w, sh);
         set_y(s_face.mouth_shape, -(sh - h));
         set_size(s_face.tongue, (int)(w * 0.7f), (int)(sh * 0.45f));
-        lv_obj_align(s_face.tongue, LV_ALIGN_BOTTOM_MID, 0, (int)(sh * 0.15f));
+        align(s_face.tongue, LV_ALIGN_BOTTOM_MID, 0, (int)(sh * 0.15f));
     }
 
     set_hidden(s_face.drool, !(p->extras & EX_DROOL));
     if (p->extras & EX_DROOL) {
         const int drip = (int)((now / 120) % 6);
-        lv_obj_align(s_face.drool, LV_ALIGN_CENTER, 14, MOUTH_Y + 16 + drip);
+        align(s_face.drool, LV_ALIGN_CENTER, 14, MOUTH_Y + 16 + drip);
     }
 }
 
@@ -607,7 +690,7 @@ static void draw_extras(const expr_params_t *p, uint32_t now)
     if (p->extras & EX_TEAR) {
         const int fall = (int)((now / 80) % 20);
         const int eh = (int)lroundf(EYE_H * p->eye_h);
-        lv_obj_align(s_face.tear, LV_ALIGN_CENTER, -EYE_DX - 14, EYE_Y + eh / 2 + 6 + fall);
+        align(s_face.tear, LV_ALIGN_CENTER, -EYE_DX - 14, EYE_Y + eh / 2 + 6 + fall);
     }
 
     const bool z = p->extras & EX_ZZZ;
@@ -617,8 +700,8 @@ static void draw_extras(const expr_params_t *p, uint32_t now)
             /* Each z rises and fades, staggered by a third of the period */
             const uint32_t t = (now + (uint32_t)i * ZZZ_PERIOD_MS / 3) % ZZZ_PERIOD_MS;
             const float f = (float)t / ZZZ_PERIOD_MS;
-            lv_obj_set_pos(s_face.zzz[i], 168 + (int)(f * 40.0f), 50 - (int)(f * 46.0f));
-            lv_obj_set_style_text_opa(s_face.zzz[i], (lv_opa_t)lroundf((1.0f - f) * 255.0f), 0);
+            set_pos(s_face.zzz[i], 168 + (int)(f * 40.0f), 50 - (int)(f * 46.0f));
+            set_text_opa(s_face.zzz[i], (lv_opa_t)lroundf((1.0f - f) * 255.0f));
         }
     }
 }
@@ -632,7 +715,7 @@ static void draw_body(const expr_params_t *p, uint32_t now)
     const int breath = (int)((lv_trigo_sin((int16_t)phase) * amp) / 32767);
     if (lv_obj_get_style_height(s_face.body, 0) != BODY_H + breath) {
         lv_obj_set_height(s_face.body, BODY_H + breath);
-        lv_obj_align(s_face.body, LV_ALIGN_CENTER, 0, BODY_Y - breath / 2);
+        align(s_face.body, LV_ALIGN_CENTER, 0, BODY_Y - breath / 2);
     }
 }
 

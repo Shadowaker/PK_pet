@@ -8,4 +8,18 @@ menu "Monster Pet"
             mic level, IMU, battery, button and uptime readouts.
             Without this option the test screen is still reachable: hold PLUS while the board starts.
 
+    config PET_UI_STATS
+        bool "Log UI frame statistics"
+        default y
+        help
+            Every 5 s, log display refreshes per second and the average and worst
+            time of one refresh (render + flush). For tuning draw buffers.
+
+    config PET_UI_START_EXPR
+        int "Expression shown at start (0 = NEUTRAL; index into ui_expr_t)"
+        range 0 12
+        default 0
+        help
+            For testing on the board, e.g. 7 = DIZZY to measure frame times.
+
 endmenu
