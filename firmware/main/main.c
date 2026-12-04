@@ -37,7 +37,7 @@ static void on_button(board_btn_id_t id, board_btn_event_t ev, void *ctx)
     (void)ctx;
     if (id == BOARD_BTN_ID_PWR) {
         if (ev == BOARD_BTN_EV_CLICK) {
-            power_screen_toggle();
+            pet_service_post(PET_EV_BTN_PWR); /* the pet service animates and switches */
         }
         return;
     }
@@ -72,10 +72,18 @@ static void on_gesture(gesture_t g)
     }
 }
 
-/* Motion events (motion task) -> pet events. Ignored with the screen off (board in a pocket). */
+/* Motion events (motion task) -> pet events. Ignored during a game, and with the screen off
+ * (board in a pocket) except lying flat: Mochi may doze off on the table with the screen dark. */
 static void on_motion(motion_event_t e)
 {
-    if (!power_screen_is_on() || game_service_is_running()) {
+    if (game_service_is_running()) {
+        return;
+    }
+    if (e == MOTION_LYING_FLAT) {
+        pet_service_post(PET_EV_LYING_FLAT);
+        return;
+    }
+    if (!power_screen_is_on()) {
         return;
     }
     switch (e) {

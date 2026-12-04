@@ -36,6 +36,19 @@ motion_event_t motion_feed(motion_det_t *m, const float acc[3], const float gyro
         return MOTION_BORED;
     }
 
+    /* --- lying flat, screen up (once per flat period) */
+    if (acc[2] > MOTION_FLAT_G) {
+        if (m->flat_since_ms == 0) {
+            m->flat_since_ms = t_ms ? t_ms : 1;
+        } else if (!m->flat_sent && t_ms - m->flat_since_ms >= MOTION_FLAT_MS) {
+            m->flat_sent = true;
+            return MOTION_LYING_FLAT;
+        }
+    } else if (acc[2] < MOTION_FLAT_RESET_G) {
+        m->flat_since_ms = 0;
+        m->flat_sent = false;
+    }
+
     /* --- shake: count separate jolts (rising edges) */
     const bool jolt = fabsf(amag - 1.0f) > MOTION_SHAKE_G;
     if (jolt && !m->in_jolt) {
@@ -99,6 +112,7 @@ motion_event_t motion_feed(motion_det_t *m, const float acc[3], const float gyro
 
 const char *motion_event_name(motion_event_t e)
 {
-    static const char *const names[] = { "none", "shake", "upside-down", "right-side-up", "rocking", "bored" };
+    static const char *const names[] = { "none", "shake", "upside-down", "right-side-up", "rocking", "bored",
+                                         "lying-flat" };
     return (unsigned)e < sizeof(names) / sizeof(names[0]) ? names[e] : "?";
 }

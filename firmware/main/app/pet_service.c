@@ -2,6 +2,7 @@
 #include "pet.h"
 #include "pet_tuning.h"
 #include "personality.h"
+#include "power_screen.h"
 #include "game_service.h"
 #include "input_motion.h"
 #include "ui_face.h"
@@ -29,6 +30,10 @@ static const char *TAG = "pet";
 #define SAVE_EVERY_MS    (5 * 60 * 1000)
 #define SAVE_DELAY_MS    2000            /* after an important change */
 #define REACTION_MS      2000            /* short expression after an action */
+#define DOZE_DROOP_MS    500             /* PWR: eyes droop ... */
+#define DOZE_CLOSE_MS    700             /* ... then close, then the screen goes dark */
+#define WAKE_PAUSE_MS    300             /* screen on with eyes closed for a moment ... */
+#define WAKE_OPEN_MS     800             /* ... then they open slowly */
 #define TOAST_MS         2000
 #define POKE_WINDOW_MS   6000            /* this many pokes within the window annoys it */
 #define POKE_ANNOYED     5
@@ -48,6 +53,8 @@ static int64_t s_dirty_since_us = -1;   /* -1 = nothing to save */
 static int64_t s_last_save_us;
 static int64_t s_reaction_until_us;
 static pet_mood_t s_shown_mood = (pet_mood_t)-1;
+static bool s_dark;                      /* screen off: the face stays "asleep" */
+static uint32_t s_next_blend_ms;         /* one-off blend time for the next mood change */
 static int64_t s_pokes_us[POKE_ANNOYED];   /* times of the last pokes (ring) */
 static int s_poke_i;
 
@@ -137,12 +144,17 @@ static ui_expr_t mood_to_expr(pet_mood_t m)
     }
 }
 
-static void show_expr(ui_expr_t e)
+static void show_expr_ms(ui_expr_t e, uint32_t blend_ms)
 {
     if (lvgl_port_lock(100)) {
-        ui_face_set_expression(e);
+        ui_face_set_expression_ms(e, blend_ms);
         lvgl_port_unlock();
     }
+}
+
+static void show_expr(ui_expr_t e)
+{
+    show_expr_ms(e, 300);
 }
 
 static void react_for(ui_expr_t e, uint32_t ms)
@@ -159,13 +171,14 @@ static void react(ui_expr_t e)
 
 static void show_mood_if_changed(void)
 {
-    if (esp_timer_get_time() < s_reaction_until_us) {
+    if (s_dark || esp_timer_get_time() < s_reaction_until_us) {
         return;
     }
     const pet_mood_t m = pet_mood(&s_pet, minute_of_day());
     if (m != s_shown_mood) {
         ESP_LOGI(TAG, "mood %s", pet_mood_name(m));
-        show_expr(mood_to_expr(m));
+        show_expr_ms(mood_to_expr(m), s_next_blend_ms ? s_next_blend_ms : 300);
+        s_next_blend_ms = 0;
         s_shown_mood = m;
     }
 }
@@ -331,6 +344,31 @@ static void do_action(pet_event_t ev)
     }
 }
 
+/* PWR: Mochi dozes off, then the screen goes dark; or the screen lights up and Mochi opens its
+ * eyes. Only the look: the pet's real sleep state doesn't change. */
+static void screen_button(void)
+{
+    if (power_screen_is_on()) {
+        close_overlays();
+        if (!game_service_is_running() && s_pet.stage != PET_STAGE_EGG && !s_pet.is_asleep) {
+            show_expr_ms(UI_EXPR_SLEEPY, DOZE_DROOP_MS);
+            vTaskDelay(pdMS_TO_TICKS(DOZE_DROOP_MS + 100));
+            show_expr_ms(UI_EXPR_ASLEEP, DOZE_CLOSE_MS);
+            vTaskDelay(pdMS_TO_TICKS(DOZE_CLOSE_MS + 400));
+        }
+        s_dark = true;
+        power_screen_set(false);
+    } else {
+        power_screen_set(true);              /* eyes still closed (or the egg) */
+        vTaskDelay(pdMS_TO_TICKS(WAKE_PAUSE_MS));
+        s_dark = false;
+        s_reaction_until_us = 0;
+        s_shown_mood = (pet_mood_t)-1;
+        s_next_blend_ms = WAKE_OPEN_MS;      /* eyes open slowly into the mood */
+        show_mood_if_changed();
+    }
+}
+
 static void game_request(void)
 {
     if (!input_motion_available()) {
@@ -359,6 +397,9 @@ static void game_over(int score)
 static void handle(pet_event_t ev, int arg)
 {
     switch (ev) {
+    case PET_EV_BTN_PWR:
+        screen_button();
+        break;
     case PET_EV_GAME_REQUEST:
         game_request();
         break;
@@ -438,6 +479,17 @@ static void handle(pet_event_t ev, int arg)
             s_shown_mood = (pet_mood_t)-1;
         } else {
             react(UI_EXPR_LOVE);
+        }
+        break;
+    case PET_EV_LYING_FLAT:
+        if (pet_sleep(&s_pet)) {   /* refused for an egg or if already asleep */
+            ESP_LOGI(TAG, "lying flat: dozed off");
+            mark_dirty();
+            close_overlays();
+            toast("Zzz... cosy");
+            s_reaction_until_us = 0;
+            s_shown_mood = (pet_mood_t)-1;
+            refresh_stats_if_open();
         }
         break;
     case PET_EV_BORED:
