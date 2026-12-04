@@ -137,6 +137,16 @@ static void mark_dirty(void)
 
 /* ------------------------------------------------------------------ face */
 
+/* LVGL lock for the pet task; logs when LVGL is busy for too long (the change is then lost). */
+static bool ui_lock(const char *what)
+{
+    if (lvgl_port_lock(100)) {
+        return true;
+    }
+    ESP_LOGW(TAG, "LVGL busy: skipped %s", what);
+    return false;
+}
+
 static ui_expr_t mood_to_expr(pet_mood_t m)
 {
     switch (m) {
@@ -153,7 +163,7 @@ static ui_expr_t mood_to_expr(pet_mood_t m)
 
 static void show_expr_ms(ui_expr_t e, uint32_t blend_ms)
 {
-    if (lvgl_port_lock(100)) {
+    if (ui_lock("expression")) {
         ui_face_set_expression_ms(e, blend_ms);
         lvgl_port_unlock();
     }
@@ -192,7 +202,7 @@ static void show_mood_if_changed(void)
 
 static void toast(const char *text)
 {
-    if (lvgl_port_lock(100)) {
+    if (ui_lock("toast")) {
         ui_toast_show(text, TOAST_MS);
         lvgl_port_unlock();
     }
@@ -218,7 +228,7 @@ static void show_stats(void)
     ui_stats_data_t d;
     fill_stats(&d);
     audio_play(SFX_CLICK);
-    if (lvgl_port_lock(100)) {
+    if (ui_lock("stats")) {
         ui_menu_close();
         ui_stats_show(&d);
         lvgl_port_unlock();
@@ -227,7 +237,7 @@ static void show_stats(void)
 
 static void refresh_stats_if_open(void)
 {
-    if (!lvgl_port_lock(100)) {
+    if (!ui_lock("stats refresh")) {
         return;
     }
     if (ui_stats_is_open()) {
@@ -242,7 +252,7 @@ static void refresh_stats_if_open(void)
 static bool close_overlays(void)
 {
     bool was_open = false;
-    if (lvgl_port_lock(100)) {
+    if (ui_lock("close overlays")) {
         was_open = ui_menu_is_open() || ui_stats_is_open();
         ui_menu_close();
         ui_stats_hide();
@@ -253,7 +263,7 @@ static bool close_overlays(void)
 
 static void toggle_menu(void)
 {
-    if (lvgl_port_lock(100)) {
+    if (ui_lock("menu")) {
         if (ui_menu_is_open()) {
             ui_menu_close();
         } else {
@@ -427,6 +437,7 @@ static void game_over(int score)
 
 static void handle(pet_event_t ev, int arg)
 {
+    ESP_LOGD(TAG, "event %d (arg %d)", (int)ev, arg);
     switch (ev) {
     case PET_EV_BTN_PWR:
         screen_button();
@@ -610,7 +621,7 @@ static void tick(void)
             }
         }
     }
-    if (s_pet.stage == PET_STAGE_EGG && lvgl_port_lock(100)) {
+    if (s_pet.stage == PET_STAGE_EGG && ui_lock("egg progress")) {
         const float done = (float)(s_pet.age_minutes * 60 + s_pet.pending_seconds) / (PET_EGG_MINUTES * 60);
         ui_face_set_egg_progress(done);
         lvgl_port_unlock();

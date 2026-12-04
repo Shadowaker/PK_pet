@@ -3,6 +3,7 @@
 #include "board_pins.h"
 #include "board_touch.h"
 
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "sdkconfig.h"
@@ -44,6 +45,17 @@ static void log_stats(lv_timer_t *t)
         ESP_LOGI(TAG, "ui: %.1f refreshes/s, refresh avg %.1f ms, worst %.1f ms",
                  s_frames * 1000.0 / STATS_PERIOD_MS, s_sum_us / 1000.0 / s_frames, s_max_us / 1000.0);
     }
+#if LV_USE_STDLIB_MALLOC == LV_STDLIB_BUILTIN
+    lv_mem_monitor_t mon;
+    lv_mem_monitor(&mon);
+    ESP_LOGI(TAG, "lvgl heap: %u%% used, %lu free of %lu, biggest free block %lu", mon.used_pct,
+             (unsigned long)mon.free_size, (unsigned long)mon.total_size, (unsigned long)mon.free_biggest_size);
+#else
+    ESP_LOGI(TAG, "free RAM %u kB (largest %u kB), PSRAM %u kB",
+             (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
+             (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024),
+             (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
+#endif
     s_frames = 0;
     s_sum_us = 0;
     s_max_us = 0;

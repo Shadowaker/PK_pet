@@ -122,6 +122,16 @@ static void test_back_and_forth_is_a_stroke(void)
     TEST_ASSERT_EQUAL(0, seen[GEST_SWIPE_LEFT] + seen[GEST_SWIPE_RIGHT] + seen[GEST_TAP]);
 }
 
+static void test_short_wipe_back_and_forth_is_not_a_stroke(void)
+{
+    /* one quick rub there and back: too short to be petting */
+    move(80, 120, 160, 120, 250);
+    move(160, 120, 80, 120, 250);
+    feed(false, 0, 0);
+    idle(400);
+    TEST_ASSERT_EQUAL(0, seen[GEST_STROKE]);
+}
+
 static void test_one_straight_slow_line_is_not_a_stroke(void)
 {
     move(40, 120, 200, 120, 1200);
@@ -148,6 +158,7 @@ int main(void)
     RUN_TEST(test_swipes_four_ways);
     RUN_TEST(test_slow_drag_is_not_a_swipe);
     RUN_TEST(test_back_and_forth_is_a_stroke);
+    RUN_TEST(test_short_wipe_back_and_forth_is_not_a_stroke);
     RUN_TEST(test_one_straight_slow_line_is_not_a_stroke);
     RUN_TEST(test_jitter_while_holding_still_still_long_press);
     return UNITY_END();

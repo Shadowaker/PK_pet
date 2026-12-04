@@ -12,9 +12,9 @@
 #define GEST_LONG_MS         700   /* held still this long = long press */
 #define GEST_SWIPE_MIN_PX    60    /* straight distance for a swipe */
 #define GEST_SWIPE_MAX_MS    700   /* swipes are quick */
-#define GEST_STROKE_PATH_PX  180   /* path length per stroke event */
-#define GEST_STROKE_MIN_MS   500   /* ...and slower than this */
-#define GEST_STROKE_TURNS    2     /* direction reversals needed: back-and-forth = petting */
+#define GEST_STROKE_PATH_PX  260   /* path length per stroke event (180 was too sensitive) */
+#define GEST_STROKE_MIN_MS   800   /* ...and longer than this */
+#define GEST_STROKE_TURNS    3     /* direction reversals needed: back-and-forth = petting */
 #define GEST_TURN_PX         18    /* moving back this far from the furthest point = a reversal */
 
 typedef enum {

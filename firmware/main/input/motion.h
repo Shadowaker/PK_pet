@@ -14,9 +14,9 @@
 #define MOTION_SHAKE_COOL_MS  2000
 #define MOTION_UPSIDE_G       0.7f    /* screen top pointing down: accel Y above this */
 #define MOTION_UPSIDE_MS      800
-#define MOTION_ROCK_MIN_DPS   15.0f
+#define MOTION_ROCK_MIN_DPS   45.0f   /* 15 and 30 fired while just holding the board (owner tests) */
 #define MOTION_ROCK_MAX_DPS   150.0f
-#define MOTION_ROCK_TURNS     3       /* direction reversals within the window */
+#define MOTION_ROCK_TURNS     5       /* direction reversals within the window */
 #define MOTION_ROCK_WIN_MS    4000
 #define MOTION_STILL_DPS      3.0f
 #define MOTION_STILL_G        0.05f

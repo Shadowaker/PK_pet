@@ -34,3 +34,8 @@ CONFIG_LV_DEF_REFR_PERIOD=16
 # 1 ms FreeRTOS tick (as Waveshare 06_esp-brookesia/sdkconfig): with 10 ms ticks the LVGL task
 # wakes on 10 ms steps and a 33 ms frame becomes 40 ms (25 fps).
 CONFIG_FREERTOS_HZ=1000
+
+# LVGL allocates with the system malloc (internal RAM + 8 MB PSRAM) instead of its fixed 64 KB
+# pool: transformed objects (the angry face's tilted lids) need ~37 kB layers, and the pool ran
+# out once the menu, stats and game screens existed -> StoreProhibited crash in LVGL drawing.
+CONFIG_LV_USE_CLIB_MALLOC=y
