@@ -1,0 +1,22 @@
+# Reference code and local backups (never committed)
+vendor/
+backup/
+
+# ESP-IDF build output
+build/
+managed_components/
+sdkconfig.old
+firmware/sdkconfig
+
+# Secrets
+server/.env
+.env
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# IDE
+.idea/
+.vscode/
