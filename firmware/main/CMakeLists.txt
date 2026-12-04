@@ -23,11 +23,13 @@ idf_component_register(
          "pet/pet.c"
          "app/pet_service.c"
          "app/game_service.c"
+         "audio/sfx_synth.c"
+         "audio/audio_service.c"
          "game/snack_game.c"
          "ui/ui_game.c"
          "hw_test/hw_test.c"
          "power/power_screen.c"
-    INCLUDE_DIRS "." "board" "ui" "pet" "hw_test" "power" "app" "input" "game"
+    INCLUDE_DIRS "." "board" "ui" "pet" "hw_test" "power" "app" "input" "game" "audio"
     PRIV_REQUIRES esp_driver_i2c esp_driver_gpio esp_driver_spi esp_driver_ledc esp_driver_i2s
                   esp_lcd esp_adc esp_timer nvs_flash
 )

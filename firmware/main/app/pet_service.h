@@ -24,7 +24,8 @@ typedef enum {
     PET_EV_STROKE,
     PET_EV_BTN_PLUS,
     PET_EV_BTN_BOOT,
-    PET_EV_BTN_PWR,        /* screen off (Mochi dozes off first) / on (Mochi opens its eyes) */
+    PET_EV_BTN_PWR,
+    PET_EV_VOLUME_STEP,    /* PLUS held: next volume step (until the Phase 6 settings screen) */        /* screen off (Mochi dozes off first) / on (Mochi opens its eyes) */
     PET_EV_SHAKE,
     PET_EV_UPSIDE_DOWN,
     PET_EV_RIGHT_SIDE_UP,

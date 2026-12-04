@@ -2,6 +2,7 @@
 #include "pet.h"
 #include "pet_tuning.h"
 #include "personality.h"
+#include "audio_service.h"
 #include "power_screen.h"
 #include "game_service.h"
 #include "input_motion.h"
@@ -34,6 +35,9 @@ static const char *TAG = "pet";
 #define DOZE_CLOSE_MS    700             /* ... then close, then the screen goes dark */
 #define WAKE_PAUSE_MS    300             /* screen on with eyes closed for a moment ... */
 #define WAKE_OPEN_MS     800             /* ... then they open slowly */
+#define SNORE_EVERY_MS   25000           /* a snore now and then while asleep (screen on) */
+#define CALL_EVERY_MS    (20 * 60 * 1000) /* attention call repeat while still needy */
+#define BURP_PCT         30              /* chance of a burp after eating */
 #define TOAST_MS         2000
 #define POKE_WINDOW_MS   6000            /* this many pokes within the window annoys it */
 #define POKE_ANNOYED     5
@@ -55,6 +59,9 @@ static int64_t s_reaction_until_us;
 static pet_mood_t s_shown_mood = (pet_mood_t)-1;
 static bool s_dark;                      /* screen off: the face stays "asleep" */
 static uint32_t s_next_blend_ms;         /* one-off blend time for the next mood change */
+static int64_t s_last_snore_us;
+static int64_t s_last_call_us;
+static pet_mood_t s_last_call_mood = (pet_mood_t)-1;
 static int64_t s_pokes_us[POKE_ANNOYED];   /* times of the last pokes (ring) */
 static int s_poke_i;
 
@@ -210,6 +217,7 @@ static void show_stats(void)
 {
     ui_stats_data_t d;
     fill_stats(&d);
+    audio_play(SFX_CLICK);
     if (lvgl_port_lock(100)) {
         ui_menu_close();
         ui_stats_show(&d);
@@ -251,6 +259,7 @@ static void toggle_menu(void)
         } else {
             ui_stats_hide();
             ui_menu_open(s_pet.is_asleep);
+            audio_play(SFX_CLICK);
         }
         lvgl_port_unlock();
     }
@@ -286,8 +295,10 @@ static void poke(void)
     if (recent >= POKE_ANNOYED) {
         react(UI_EXPR_ANGRY);
         toast("Stop poking!");
+        audio_play(SFX_ANGRY);
     } else {
         react(UI_EXPR_HAPPY); /* giggle */
+        audio_play(SFX_GIGGLE);
     }
 }
 
@@ -331,6 +342,18 @@ static void do_action(pet_event_t ev)
     ESP_LOGI(TAG, "%s: %s", (unsigned)ev < 4 ? names[ev] : "stroke", ok ? "ok" : "refused");
     if (ok) {
         mark_dirty();
+        switch (ev) {
+        case PET_EV_FEED:
+            audio_play(SFX_EAT);
+            if (esp_random() % 100 < BURP_PCT) {
+                audio_play(SFX_BURP);
+            }
+            break;
+        case PET_EV_PLAY:         audio_play(SFX_GIGGLE); break;
+        case PET_EV_CLEAN:        audio_play(SFX_HAPPY); break;
+        case PET_EV_SLEEP_TOGGLE: audio_play(s_pet.is_asleep ? SFX_YAWN : SFX_CHIRP); break;
+        default:                  audio_play(SFX_CHIRP); break;   /* stroke */
+        }
         if (ev == PET_EV_SLEEP_TOGGLE) {
             s_shown_mood = (pet_mood_t)-1; /* sleep state is a mood: show it straight away */
             show_mood_if_changed();
@@ -340,6 +363,7 @@ static void do_action(pet_event_t ev)
         refresh_stats_if_open();
     } else if (ev != PET_EV_STROKE) {
         react(UI_EXPR_ANGRY);
+        audio_play(SFX_ANGRY);
         toast(refusal(ev));
     }
 }
@@ -352,20 +376,26 @@ static void screen_button(void)
         close_overlays();
         if (!game_service_is_running() && s_pet.stage != PET_STAGE_EGG && !s_pet.is_asleep) {
             show_expr_ms(UI_EXPR_SLEEPY, DOZE_DROOP_MS);
+            audio_play(SFX_YAWN);
             vTaskDelay(pdMS_TO_TICKS(DOZE_DROOP_MS + 100));
             show_expr_ms(UI_EXPR_ASLEEP, DOZE_CLOSE_MS);
             vTaskDelay(pdMS_TO_TICKS(DOZE_CLOSE_MS + 400));
         }
         s_dark = true;
         power_screen_set(false);
+        audio_set_alerts_only(true);   /* dark: only the warning may sound */
     } else {
         power_screen_set(true);              /* eyes still closed (or the egg) */
+        audio_set_alerts_only(false);
         vTaskDelay(pdMS_TO_TICKS(WAKE_PAUSE_MS));
         s_dark = false;
         s_reaction_until_us = 0;
         s_shown_mood = (pet_mood_t)-1;
         s_next_blend_ms = WAKE_OPEN_MS;      /* eyes open slowly into the mood */
         show_mood_if_changed();
+        if (s_pet.stage != PET_STAGE_EGG && !s_pet.is_asleep) {
+            audio_play(SFX_CHIRP);
+        }
     }
 }
 
@@ -388,6 +418,7 @@ static void game_over(int score)
         ESP_LOGI(TAG, "game: score %d", score);
         mark_dirty();
         react_for(score >= 6 ? UI_EXPR_LOVE : UI_EXPR_HAPPY, 3000);
+        audio_play(SFX_HAPPY);
         char buf[40];
         snprintf(buf, sizeof(buf), "Score %d: Mochi loved it!", score);
         toast(buf);
@@ -400,6 +431,20 @@ static void handle(pet_event_t ev, int arg)
     case PET_EV_BTN_PWR:
         screen_button();
         break;
+    case PET_EV_VOLUME_STEP: {
+        static const int steps[] = { 0, 30, 60, 100 };
+        const int n = sizeof(steps) / sizeof(steps[0]);
+        int i = 0;
+        while (i < n && steps[i] <= audio_get_volume()) {
+            i++;
+        }
+        audio_set_volume(steps[i % n]);
+        char buf[24];
+        snprintf(buf, sizeof(buf), audio_get_volume() ? "Volume %d%%" : "Sound off", audio_get_volume());
+        toast(buf);
+        audio_play(SFX_CHIRP);
+        break;
+    }
     case PET_EV_GAME_REQUEST:
         game_request();
         break;
@@ -455,11 +500,13 @@ static void handle(pet_event_t ev, int arg)
             toast("Whoa! Who woke me?");
         }
         react_for(UI_EXPR_DIZZY, 3000);
+        audio_play(SFX_SURPRISED);
         break;
     case PET_EV_UPSIDE_DOWN:
         if (s_pet.stage != PET_STAGE_EGG && !s_pet.is_asleep) {
             react_for(UI_EXPR_SURPRISED, 60000); /* until turned back */
             toast("Hey! Upside down!");
+            audio_play(SFX_SURPRISED);
         }
         break;
     case PET_EV_RIGHT_SIDE_UP:
@@ -475,10 +522,12 @@ static void handle(pet_event_t ev, int arg)
             ESP_LOGI(TAG, "rocked to sleep");
             mark_dirty();
             toast("Zzz...");
+            audio_play(SFX_YAWN);
             s_reaction_until_us = 0;
             s_shown_mood = (pet_mood_t)-1;
         } else {
             react(UI_EXPR_LOVE);
+            audio_play(SFX_CHIRP);
         }
         break;
     case PET_EV_LYING_FLAT:
@@ -487,6 +536,7 @@ static void handle(pet_event_t ev, int arg)
             mark_dirty();
             close_overlays();
             toast("Zzz... cosy");
+            audio_play(SFX_YAWN);
             s_reaction_until_us = 0;
             s_shown_mood = (pet_mood_t)-1;
             refresh_stats_if_open();
@@ -496,10 +546,44 @@ static void handle(pet_event_t ev, int arg)
         if (s_pet.stage != PET_STAGE_EGG && !s_pet.is_asleep) {
             react_for(UI_EXPR_SAD, 4000);
             toast("I'm bored...");
+            audio_play(SFX_WHINE);
         }
         break;
     default:
         break;
+    }
+}
+
+/* Snores while asleep (screen on), and calls for attention when needy: once on entering the
+ * mood, then every CALL_EVERY_MS while it lasts. Quiet at night (once the clock is known). */
+static void sounds_of_life(int64_t now_us)
+{
+    if (s_pet.stage == PET_STAGE_EGG || game_service_is_running()) {
+        return;
+    }
+    const int mod = minute_of_day();
+    if (s_pet.is_asleep) {
+        if (power_screen_is_on() && now_us - s_last_snore_us >= (int64_t)SNORE_EVERY_MS * 1000) {
+            s_last_snore_us = now_us;
+            audio_play(SFX_SNORE);
+        }
+        return;
+    }
+    const pet_mood_t m = pet_mood(&s_pet, mod);
+    const bool needy = m == PET_MOOD_HUNGRY || m == PET_MOOD_SICK || m == PET_MOOD_SAD;
+    if (!needy) {
+        s_last_call_mood = (pet_mood_t)-1;
+        return;
+    }
+    if (pet_is_night(mod)) {
+        return;
+    }
+    if (m != s_last_call_mood || now_us - s_last_call_us >= (int64_t)CALL_EVERY_MS * 1000) {
+        s_last_call_mood = m;
+        s_last_call_us = now_us;
+        ESP_LOGI(TAG, "calling: %s", pet_mood_name(m));
+        /* Hungry and sick get the warning (it also sounds with the screen off); sad gets a whine. */
+        audio_play(m == PET_MOOD_SAD ? SFX_WHINE : SFX_ALERT);
     }
 }
 
@@ -522,6 +606,7 @@ static void tick(void)
             if (stage == PET_STAGE_EGG) {
                 ESP_LOGI(TAG, "hatched!");
                 react(UI_EXPR_SURPRISED);
+                audio_play(SFX_HATCH);
             }
         }
     }
@@ -530,6 +615,7 @@ static void tick(void)
         ui_face_set_egg_progress(done);
         lvgl_port_unlock();
     }
+    sounds_of_life(now_us);
     if (s_dirty_since_us >= 0 && now_us - s_dirty_since_us >= (int64_t)SAVE_DELAY_MS * 1000) {
         save();
     } else if (now_us - s_last_save_us >= (int64_t)SAVE_EVERY_MS * 1000) {

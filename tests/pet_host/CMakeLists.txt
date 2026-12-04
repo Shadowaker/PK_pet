@@ -59,3 +59,13 @@ target_include_directories(snack_game_tests PRIVATE ${UNITY_DIR} ${GAME_DIR})
 target_link_libraries(snack_game_tests PRIVATE m)
 target_compile_options(snack_game_tests PRIVATE -Wall -Wextra)
 set_source_files_properties(${GAME_DIR}/snack_game.c PROPERTIES COMPILE_OPTIONS "-Werror;-Wfloat-conversion")
+
+# Sound effects (firmware/main/audio/sfx_synth.c): tests + WAV export to listen on the PC
+set(AUDIO_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../firmware/main/audio)
+add_executable(sfx_tests test_sfx.c ${AUDIO_DIR}/sfx_synth.c ${UNITY_DIR}/unity.c)
+target_include_directories(sfx_tests PRIVATE ${UNITY_DIR} ${AUDIO_DIR})
+target_link_libraries(sfx_tests PRIVATE m)
+add_executable(sfx_export sfx_export.c ${AUDIO_DIR}/sfx_synth.c)
+target_include_directories(sfx_export PRIVATE ${AUDIO_DIR})
+target_link_libraries(sfx_export PRIVATE m)
+set_source_files_properties(${AUDIO_DIR}/sfx_synth.c PROPERTIES COMPILE_OPTIONS "-Werror;-Wall;-Wextra;-Wfloat-conversion")

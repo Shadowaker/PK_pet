@@ -3,6 +3,7 @@
 #include "pet_service.h"
 #include "snack_game.h"
 #include "ui_game.h"
+#include "audio_service.h"
 
 #include "esp_log.h"
 #include "esp_lvgl_port.h"
@@ -29,6 +30,15 @@ static void step(lv_timer_t *t)
     }
     const unsigned ev = snack_game_update(&s_game, dt, input_motion_tilt_x());
     ui_game_render(&s_game);
+    if (ev & SG_EV_CAUGHT) {
+        audio_play(SFX_CATCH);
+    }
+    if (ev & SG_EV_OUCH) {
+        audio_play(SFX_OUCH);
+    }
+    if (ev & SG_EV_START) {
+        audio_play(SFX_CLICK);
+    }
     if (ev & SG_EV_OVER) {
         lv_timer_pause(s_timer);
         ESP_LOGI(TAG, "round over: score %d, lives %d", s_game.score, s_game.lives);

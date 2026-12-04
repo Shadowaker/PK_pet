@@ -6,6 +6,7 @@
 #include "esp_lvgl_port.h"
 #include "sdkconfig.h"
 
+#include "audio_service.h"
 #include "board_audio.h"
 #include "board_battery.h"
 #include "board_buttons.h"
@@ -31,6 +32,7 @@ static const char *TAG = "main";
 
 /* Buttons (button timer task: keep short, never block):
  *   PWR click: screen off/on      PLUS click: open/close the menu      BOOT click: back (close)
+ *   PLUS held: volume step (0/30/60/100 %, until the Phase 6 settings screen)
  *   PLUS + BOOT held together: new egg.   PLUS/BOOT are ignored while the screen is off. */
 static void on_button(board_btn_id_t id, board_btn_event_t ev, void *ctx)
 {
@@ -53,6 +55,8 @@ static void on_button(board_btn_id_t id, board_btn_event_t ev, void *ctx)
         pet_service_post(PET_EV_NEW_EGG);
     } else if (id == BOARD_BTN_ID_PLUS && ev == BOARD_BTN_EV_CLICK) {
         pet_service_post(PET_EV_BTN_PLUS);
+    } else if (id == BOARD_BTN_ID_PLUS && ev == BOARD_BTN_EV_LONG_PRESS && !held[BOARD_BTN_ID_BOOT]) {
+        pet_service_post(PET_EV_VOLUME_STEP);
     } else if (id == BOARD_BTN_ID_BOOT && ev == BOARD_BTN_EV_CLICK) {
         pet_service_post(PET_EV_BTN_BOOT);
     }
@@ -169,6 +173,7 @@ void app_main(void)
     ui_face_set_expression((ui_expr_t)CONFIG_PET_UI_START_EXPR);
     lvgl_port_unlock();
     ESP_ERROR_CHECK(power_screen_init(SCREEN_BRIGHTNESS));
+    ESP_ERROR_CHECK(audio_service_start());
     ESP_ERROR_CHECK(pet_service_start());
     ESP_ERROR_CHECK(input_touch_start(on_gesture));
     if (input_motion_start(on_motion) != ESP_OK) {

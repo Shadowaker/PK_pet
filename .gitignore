@@ -26,3 +26,6 @@ ui_sim/build/
 
 # Host unit test build output
 tests/pet_host/build/
+
+# Generated sound previews (tests/pet_host/build/sfx_export)
+sim/sfx_preview/
