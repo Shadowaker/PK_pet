@@ -462,7 +462,7 @@ static void screen_button(void)
 
 static void show_settings(void)
 {
-    char wifi[64], clock[48], ssid[33];
+    char wifi[64], clock[16], date[32], ssid[33];
     const net_state_t st = net_wifi_state();
     net_wifi_ssid(ssid, sizeof(ssid));
     switch (st) {
@@ -471,17 +471,19 @@ static void show_settings(void)
     case NET_OFFLINE:    snprintf(wifi, sizeof(wifi), "Can't reach %s", ssid); break;
     default:             snprintf(wifi, sizeof(wifi), "Not set up"); break;
     }
-    time_t now;
     if (net_time_valid()) {
-        now = time(NULL);
+        const time_t now = time(NULL);
         struct tm lt;
         localtime_r(&now, &lt);
-        strftime(clock, sizeof(clock), "%H:%M  %a %e %b", &lt);
+        strftime(clock, sizeof(clock), "%H:%M", &lt);
+        strftime(date, sizeof(date), "%a %e %b", &lt);
     } else {
-        snprintf(clock, sizeof(clock), "not set (needs Wi-Fi)");
+        snprintf(clock, sizeof(clock), "--:--");
+        snprintf(date, sizeof(date), "needs Wi-Fi to know the time");
     }
     const ui_settings_data_t d = {
-        .wifi = wifi, .clock = clock, .volume = audio_get_volume(), .brightness = power_screen_get_brightness(),
+        .wifi = wifi, .clock = clock, .date = date, .zone = net_time_zone_label(net_time_zone_get()),
+        .volume = audio_get_volume(), .brightness = power_screen_get_brightness(),
         .setup_mode = st == NET_SETUP_MODE, .setup_ssid = NET_SETUP_AP_SSID, .setup_ip = NET_SETUP_AP_IP,
     };
     if (ui_lock("settings")) {
@@ -540,6 +542,13 @@ static void settings_action(int arg)
     case UI_SET_RESET_PET:
         new_egg();
         break;
+    case UI_SET_TZ_PREV:
+    case UI_SET_TZ_NEXT: {
+        const int n = net_time_zone_count();
+        net_time_zone_set((net_time_zone_get() + (a == UI_SET_TZ_NEXT ? 1 : n - 1)) % n);
+        show_settings();   /* the clock follows the new zone at once */
+        break;
+    }
     case UI_SET_CLOSE:
         if (net_wifi_state() == NET_SETUP_MODE) {
             net_wifi_setup_stop();  /* leaving the screen ends setup mode */

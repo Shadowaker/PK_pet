@@ -8,6 +8,8 @@
  *   --toast TEXT   show a toast message (\n = new line)
  *   --egg P        egg hatching progress 0..1 (with --expr EGG)
  *   --menu / --stats   open the action menu / the stats panel (sample data)
+ *   --page N       settings page 0..2 (with --settings)
+ *   --drag X0,Y0,X1,Y1,MS   a finger drag from 300 ms on (headless only)
  *   --batt P[,c]   battery icon at P percent (",c" = charging)
  *   --settings / --setup   the settings screen / its Wi-Fi setup page (sample data)
  *   --game MS      play the mini-game for MS ms of game time (scripted tilt) before the screenshot
@@ -40,6 +42,8 @@ static uint16_t s_draw_buf[SCREEN_W * SCREEN_H];
 static uint32_t s_now_ms;                       /* simulated clock: deterministic screenshots */
 static int s_start_expr = -1;
 static int s_touch_x = -1, s_touch_y = -1;
+static int s_drag[5] = { -1, 0, 0, 0, 0 };   /* x0, y0, x1, y1, ms */
+static int s_page = -1;
 static char s_toast[160];
 static float s_egg = 0.0f;
 static bool s_menu, s_stats, s_settings, s_setup;
@@ -65,6 +69,15 @@ static void sim_menu_cb(ui_menu_item_t item)
 static void fake_finger_read(lv_indev_t *indev, lv_indev_data_t *data)
 {
     (void)indev;
+    if (s_drag[0] >= 0) {
+        const int t = (int)s_now_ms - 300;
+        const bool d = t >= 0 && t <= s_drag[4];
+        const int k = t < 0 ? 0 : (t > s_drag[4] ? s_drag[4] : t);
+        data->point.x = s_drag[0] + (s_drag[2] - s_drag[0]) * k / s_drag[4];
+        data->point.y = s_drag[1] + (s_drag[3] - s_drag[1]) * k / s_drag[4];
+        data->state = d ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+        return;
+    }
     const bool down = s_touch_x >= 0 && s_now_ms >= 200;
     data->point.x = down ? s_touch_x : 0;
     data->point.y = down ? s_touch_y : 0;
@@ -108,9 +121,13 @@ static void face_start(void)
     }
     if (s_settings || s_setup) {
         ui_settings_create(NULL);
-        const ui_settings_data_t d = { "Connected: HomeNetwork", "14:32  Central Europe (Paris, Berlin, Rome, Madrid)",
-                                       60, 80, s_setup, "Mochi-Setup", "192.168.4.1" };
+        const ui_settings_data_t d = { "Connected: HomeNetwork", "14:32", "Thu 4 Dec",
+                                       "Central Europe (Paris, Berlin, Rome, Madrid)", 60, 80, s_setup, "Mochi-Setup",
+                                       "192.168.4.1" };
         ui_settings_show(&d);
+        if (s_page >= 0) {
+            ui_settings_set_page(s_page);
+        }
     }
     if (s_stats) {
         const ui_stats_data_t d = { "Mochi", "BABY", "HUNGRY", 135, 21, 64, 55, 38, 92, 1, false, 76, true };
@@ -261,6 +278,14 @@ int main(int argc, char **argv)
         } else if (strcmp(argv[i], "--batt") == 0 && i + 1 < argc) {
             s_batt = atoi(argv[++i]);
             s_batt_chg = strstr(argv[i], ",c") != NULL;
+        } else if (strcmp(argv[i], "--page") == 0 && i + 1 < argc) {
+            s_page = atoi(argv[++i]);
+        } else if (strcmp(argv[i], "--drag") == 0 && i + 1 < argc) {
+            if (sscanf(argv[++i], "%d,%d,%d,%d,%d", &s_drag[0], &s_drag[1], &s_drag[2], &s_drag[3], &s_drag[4]) != 5 ||
+                s_drag[4] <= 0) {
+                fprintf(stderr, "ui_sim: --drag wants X0,Y0,X1,Y1,MS\n");
+                return 2;
+            }
         } else if (strcmp(argv[i], "--settings") == 0) {
             s_settings = true;
         } else if (strcmp(argv[i], "--setup") == 0) {
@@ -272,7 +297,7 @@ int main(int argc, char **argv)
         } else if (strcmp(argv[i], "--demo") == 0) {
             s_demo = true;
         } else {
-            fprintf(stderr, "usage: %s [--screenshot out.png] [--ms N] [--every N] [--expr NAME] [--demo] [--touch X,Y] [--toast TEXT] [--egg P] [--menu] [--stats] [--game MS] [--settings] [--setup] [--batt P[,c]]\n", argv[0]);
+            fprintf(stderr, "usage: %s [--screenshot out.png] [--ms N] [--every N] [--expr NAME] [--demo] [--touch X,Y] [--toast TEXT] [--egg P] [--menu] [--stats] [--game MS] [--settings] [--setup] [--batt P[,c]] [--page N] [--drag X0,Y0,X1,Y1,MS]\n", argv[0]);
             return 2;
         }
     }

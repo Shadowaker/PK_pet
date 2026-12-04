@@ -76,6 +76,9 @@ void ui_menu_create(ui_menu_cb_t cb)
     const int32_t sw = lv_display_get_horizontal_resolution(NULL);
     const int32_t sh = lv_display_get_vertical_resolution(NULL);
 
+    /* The top layer must never scroll: a panel parked below the screen would make it scrollable,
+     * and a vertical drag would then scroll it instead of producing the swipe-down gesture. */
+    lv_obj_set_scrollable(lv_layer_top(), false);
     s_panel = lv_obj_create(lv_layer_top());
     lv_obj_remove_style_all(s_panel);
     lv_obj_set_size(s_panel, sw, PANEL_H + 20);   /* +20 hidden below the screen: rounded top only */
@@ -86,6 +89,7 @@ void ui_menu_create(ui_menu_cb_t cb)
     lv_obj_set_style_pad_top(s_panel, 10, 0);
     lv_obj_set_scrollable(s_panel, false);
     lv_obj_add_event_cb(s_panel, on_gesture, LV_EVENT_GESTURE, NULL);
+    lv_obj_set_gesture_bubble(s_panel, false);   /* gestures stop at the panel (else they're lost) */
     lv_obj_set_hidden(s_panel, true);
 
     /* little grab handle */
