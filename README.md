@@ -59,3 +59,17 @@ ui_sim/build/ui_sim --screenshot 'f_%04d.png' --ms 6000 --every 100   # frame se
 #   more options: --expr NAME   --demo   --touch X,Y
 python3 ui_sim/contact_sheet.py sheet.png f_*.png    # tile frames into one image
 ```
+
+## Pet logic: host tests and simulator
+
+`firmware/main/pet/` is pure C. Its tests run on the PC (Unity is taken from ESP-IDF):
+```
+cmake -S tests/pet_host -B tests/pet_host/build -G Ninja
+cmake --build tests/pet_host/build
+tests/pet_host/build/pet_tests
+```
+`sim/pet_sim.py` mirrors the C model and reads its numbers from `pet_tuning.h`:
+```
+python3 sim/pet_sim.py --scenario care --days 3 --every 120   # also: neglect, feed_only
+python3 sim/pet_sim.py --check     # C and Python must give the same history (build tests first)
+```

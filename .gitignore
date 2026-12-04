@@ -23,3 +23,6 @@ __pycache__/
 
 # Desktop UI simulator build output
 ui_sim/build/
+
+# Host unit test build output
+tests/pet_host/build/
