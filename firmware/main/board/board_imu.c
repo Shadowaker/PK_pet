@@ -14,13 +14,23 @@ static qmi8658_dev_t s_dev;
 static bool s_ready;
 static bool s_wom;
 
-/* --- QMI8658C registers and values, from the QMI8658C datasheet Rev 0.6 (QMI8658C.pdf in the
- *     project root): CAL1_L/H 0x0B/0x0C (Table 29), STATUS1 0x2F with CmdDone bit 0 and WoM
- *     bit 2 (Table 24 + section 9.3), CTRL_CMD_WRITE_WOM_SETTING 0x08 (Table 30). */
+/* --- Registers and values. WoM layout from the QMI8658C datasheet Rev 0.6 (QMI8658C.pdf in the
+ *     project root): CAL1_L/H 0x0B/0x0C (Table 29), CTRL_CMD_WRITE_WOM_SETTING 0x08 (Table 30),
+ *     procedure sections 9.4/9.6.
+ *     The CTRL9 handshake and the INT1 output enable do NOT follow that datasheet: on this board
+ *     the chip never set STATUS1 bit 0 (CTRL9 timed out, 2026-12-08). They follow Waveshare's
+ *     own library for this board, SensorLib SensorQMI8658.hpp (vendor/.../Arduino-3.2.0/
+ *     libraries/SensorLib/src): writeCommand() at :1914 waits for STATUSINT (0x2D) bit 7, writes
+ *     CTRL_CMD_ACK (0x00) to CTRL9 and waits for bit 7 to clear; enableINT() at :332 sets CTRL1
+ *     bit 3 for INT1; configWakeOnMotion() at :1347 enables INT1 after the accelerometer. */
+#define REG_REVISION        0x01    /* SensorLib QMI8658Constants.h:45 */
 #define REG_CAL1_L          0x0B
 #define REG_CAL1_H          0x0C
-#define STATUS1_CMD_DONE    0x01
+#define REG_STATUSINT       0x2D
+#define STATUSINT_CMD_DONE  0x80
+#define CMD_ACK             0x00
 #define CMD_WRITE_WOM       0x08
+#define CTRL1_INT1_EN       0x08
 /* CAL1_H bits 7:6 = 00: WoM on INT1, initial level 0 (Table 33). The package pin table (section
  * 1.5) puts INT1 on pin 4, which the schematic wires to IMU_INT = GPIO6 (board_pins.h). */
 #define WOM_INT1_INIT_LOW   0x00
@@ -57,34 +67,61 @@ static void settle(void)
     (void)qmi8658_read_sensor_data(&s_dev, &discard);
 }
 
-/* CTRL9 protocol (datasheet section 5.8, "WCtrl9"): the CAL registers are already loaded; write
- * the command, wait for CmdDone in STATUS1 (the chip also raises INT1), and reading STATUS1
- * acknowledges it (INT1 goes low again). *int1_seen: INT1 was high while waiting. */
-static esp_err_t ctrl9_command(uint8_t cmd, bool *int1_seen)
+/* Poll STATUSINT until CmdDone equals want (SensorLib writeCommand). */
+static esp_err_t wait_cmd_done(bool want)
 {
-    *int1_seen = false;
-    esp_err_t err = qmi8658_write_register(&s_dev, QMI8658_CTRL9, cmd);
-    for (int t = 0; err == ESP_OK && t < CTRL9_TIMEOUT_MS; t++) {
-        vTaskDelay(pdMS_TO_TICKS(1));
-        *int1_seen |= gpio_get_level(BOARD_IMU_INT) == 1;
+    for (int t = 0; t < CTRL9_TIMEOUT_MS; t++) {
         uint8_t st = 0;
-        err = qmi8658_read_register(&s_dev, QMI8658_STATUS1, &st, 1);
-        if (err == ESP_OK && (st & STATUS1_CMD_DONE)) {
+        const esp_err_t err = qmi8658_read_register(&s_dev, REG_STATUSINT, &st, 1);
+        if (err != ESP_OK) {
+            return err;
+        }
+        if (((st & STATUSINT_CMD_DONE) != 0) == want) {
             return ESP_OK;
         }
+        vTaskDelay(pdMS_TO_TICKS(1));
     }
-    return err != ESP_OK ? err : ESP_ERR_TIMEOUT;
+    return ESP_ERR_TIMEOUT;
+}
+
+/* CTRL9 command, the CAL registers already loaded: write it, wait for CmdDone, acknowledge,
+ * wait for CmdDone to clear (SensorLib writeCommand, see above). */
+static esp_err_t ctrl9_command(uint8_t cmd)
+{
+    esp_err_t err = qmi8658_write_register(&s_dev, QMI8658_CTRL9, cmd);
+    if (err == ESP_OK) {
+        err = wait_cmd_done(true);
+    }
+    if (err == ESP_OK) {
+        err = qmi8658_write_register(&s_dev, QMI8658_CTRL9, CMD_ACK);
+    }
+    if (err == ESP_OK) {
+        err = wait_cmd_done(false);
+    }
+    return err;
+}
+
+/* INT1 pin output on/off (CTRL1 bit 3, SensorLib enableINT). */
+static esp_err_t int1_output(bool on)
+{
+    uint8_t v = 0;
+    esp_err_t err = qmi8658_read_register(&s_dev, QMI8658_CTRL1, &v, 1);
+    if (err == ESP_OK) {
+        v = on ? (v | CTRL1_INT1_EN) : (v & ~CTRL1_INT1_EN);
+        err = qmi8658_write_register(&s_dev, QMI8658_CTRL1, v);
+    }
+    return err;
 }
 
 /* WoM threshold 0 = WoM off (Table 33). Sensors must be disabled first (sections 9.4, 9.6). */
-static esp_err_t write_wom(uint8_t threshold_mg, uint8_t cal1_h, bool *int1_seen)
+static esp_err_t write_wom(uint8_t threshold_mg, uint8_t cal1_h)
 {
     esp_err_t err = qmi8658_write_register(&s_dev, REG_CAL1_L, threshold_mg);
     if (err == ESP_OK) {
         err = qmi8658_write_register(&s_dev, REG_CAL1_H, cal1_h);
     }
     if (err == ESP_OK) {
-        err = ctrl9_command(CMD_WRITE_WOM, int1_seen);
+        err = ctrl9_command(CMD_WRITE_WOM);
     }
     return err;
 }
@@ -113,12 +150,14 @@ esp_err_t board_imu_init(void)
     }
     /* The IMU keeps power across an ESP32 reset: it may still be in wake-on-motion mode from
      * before. Leave it (section 9.6) so INT1 is back to normal. */
-    bool int1_seen;
     ESP_ERROR_CHECK(qmi8658_enable_sensors(&s_dev, QMI8658_DISABLE_ALL));
-    err = write_wom(0, 0, &int1_seen);
+    ESP_ERROR_CHECK(int1_output(false));
+    err = write_wom(0, 0);
     if (err != ESP_OK) {
         ESP_LOGW(TAG, "clearing wake-on-motion: %s", esp_err_to_name(err));
     }
+    uint8_t rev = 0;
+    (void)qmi8658_read_register(&s_dev, REG_REVISION, &rev, 1);
     ESP_ERROR_CHECK(normal_config());
     qmi8658_set_accel_unit_mg(&s_dev, true);
     qmi8658_set_gyro_unit_dps(&s_dev, true);
@@ -126,8 +165,8 @@ esp_err_t board_imu_init(void)
     settle();
 
     s_ready = true;
-    ESP_LOGI(TAG, "QMI8658 ready at 0x%02X (8 g, 512 dps, 125 Hz); INT1 handshake %s on GPIO%d",
-             BOARD_IMU_I2C_ADDR, err == ESP_OK && int1_seen ? "seen" : "NOT seen", BOARD_IMU_INT);
+    ESP_LOGI(TAG, "QMI8658 ready at 0x%02X, revision 0x%02X (8 g, 512 dps, 125 Hz); CTRL9 %s",
+             BOARD_IMU_I2C_ADDR, rev, err == ESP_OK ? "ok" : "FAILED");
     return ESP_OK;
 }
 
@@ -165,16 +204,18 @@ esp_err_t board_imu_wom_enable(uint8_t threshold_mg)
     if (!s_ready || threshold_mg == 0) {
         return ESP_ERR_INVALID_STATE;
     }
-    bool int1_seen = false;
     esp_err_t err = qmi8658_enable_sensors(&s_dev, QMI8658_DISABLE_ALL);
     if (err == ESP_OK) {
         err = qmi8658_set_accel_odr(&s_dev, QMI8658_ACCEL_ODR_LOWPOWER_21HZ);   /* 8 g kept */
     }
     if (err == ESP_OK) {
-        err = write_wom(threshold_mg, WOM_INT1_INIT_LOW | WOM_BLANKING, &int1_seen);
+        err = write_wom(threshold_mg, WOM_INT1_INIT_LOW | WOM_BLANKING);
     }
     if (err == ESP_OK) {
         err = qmi8658_enable_sensors(&s_dev, QMI8658_ENABLE_ACCEL);
+    }
+    if (err == ESP_OK) {
+        err = int1_output(true);
     }
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "wake-on-motion setup failed: %s", esp_err_to_name(err));
@@ -182,27 +223,28 @@ esp_err_t board_imu_wom_enable(uint8_t threshold_mg)
         return err;
     }
     s_wom = true;
-    /* Logged once: the CTRL9 handshake pulses INT1, so this proves INT1 reaches GPIO6. */
     static bool s_logged;
     if (!s_logged) {
         s_logged = true;
-        ESP_LOGI(TAG, "wake-on-motion on (%u mg); INT1 handshake %s on GPIO%d, line now %d", threshold_mg,
-                 int1_seen ? "seen" : "NOT seen", BOARD_IMU_INT, gpio_get_level(BOARD_IMU_INT));
+        ESP_LOGI(TAG, "wake-on-motion on (%u mg), INT1 = GPIO%d now %d", threshold_mg, BOARD_IMU_INT,
+                 gpio_get_level(BOARD_IMU_INT));
     }
     return ESP_OK;
 }
 
 /* Datasheet section 9.6: CTRL7 = 0, WoM threshold 0 + CTRL9 WoM command (interrupt pins back to
- * normal), then configure as after a reset. Reading STATUS1 in the handshake clears the WoM bit. */
+ * normal), then configure as after a reset. INT1 output off again first. */
 esp_err_t board_imu_wom_disable(void)
 {
     if (!s_ready) {
         return ESP_ERR_INVALID_STATE;
     }
-    bool int1_seen;
-    esp_err_t err = qmi8658_enable_sensors(&s_dev, QMI8658_DISABLE_ALL);
+    esp_err_t err = int1_output(false);
     if (err == ESP_OK) {
-        err = write_wom(0, 0, &int1_seen);
+        err = qmi8658_enable_sensors(&s_dev, QMI8658_DISABLE_ALL);
+    }
+    if (err == ESP_OK) {
+        err = write_wom(0, 0);
     }
     s_wom = false;
     if (err == ESP_OK) {
