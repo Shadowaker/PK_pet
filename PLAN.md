@@ -153,9 +153,9 @@ Don't start the next phase until the owner confirms the demo works on the real b
 
 ### Phase 4 — Interaction
 - [x] Gesture recognizer (own logic in `input/gesture.c`, host-tested; the CST816 gesture register isn't exposed by
-      the touch driver and isn't needed): tap, double tap, long press,
+      the touch driver and isn't needed): tap, long press,
       swipe up/down/left/right, **stroke** (slow repeated movement over the face = petting).
-- [x] Actions (plus: double tap → stats, BOOT → back, refusals show a short reason):
+- [x] Actions (plus: PLUS double-click → stats (was double tap until 2026-12-08: taps now respond at once), BOOT → back, refusals show a short reason):
   - tap the face → pokes it (giggle, or annoyed if poked too much)
   - stroke → petting (+happiness, LOVE eyes)
   - swipe up → action menu: **Feed, Play, Clean, Sleep, Stats**

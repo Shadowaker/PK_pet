@@ -740,7 +740,6 @@ static void handle(pet_event_t ev, int arg)
         do_action(ev);
         break;
     case PET_EV_SHOW_STATS:
-    case PET_EV_DOUBLE_TAP:
         show_stats();
         break;
     case PET_EV_NEW_EGG:

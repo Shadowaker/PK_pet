@@ -46,25 +46,21 @@ static void move(int x0, int y0, int x1, int y1, uint32_t ms)
     }
 }
 
-static void test_single_tap_after_timeout(void)
+static void test_tap_is_reported_at_release(void)
 {
     hold(100, 100, 100);
     feed(false, 0, 0);
-    TEST_ASSERT_EQUAL(0, seen[GEST_TAP]);          /* not yet: could become a double tap */
-    idle(GEST_DOUBLE_GAP_MS + 60);
-    TEST_ASSERT_EQUAL(1, seen[GEST_TAP]);
-    TEST_ASSERT_EQUAL(0, seen[GEST_DOUBLE_TAP]);
+    TEST_ASSERT_EQUAL(1, seen[GEST_TAP]);          /* no waiting for a second tap */
 }
 
-static void test_double_tap(void)
+static void test_two_quick_taps_are_two_taps(void)
 {
     hold(100, 100, 80);
     idle(120);
     hold(102, 101, 80);
     feed(false, 0, 0);
     idle(400);
-    TEST_ASSERT_EQUAL(1, seen[GEST_DOUBLE_TAP]);
-    TEST_ASSERT_EQUAL(0, seen[GEST_TAP]);
+    TEST_ASSERT_EQUAL(2, seen[GEST_TAP]);
 }
 
 static void test_slow_press_is_not_a_tap(void)
@@ -151,8 +147,8 @@ static void test_jitter_while_holding_still_still_long_press(void)
 int main(void)
 {
     UNITY_BEGIN();
-    RUN_TEST(test_single_tap_after_timeout);
-    RUN_TEST(test_double_tap);
+    RUN_TEST(test_tap_is_reported_at_release);
+    RUN_TEST(test_two_quick_taps_are_two_taps);
     RUN_TEST(test_slow_press_is_not_a_tap);
     RUN_TEST(test_long_press_once);
     RUN_TEST(test_swipes_four_ways);

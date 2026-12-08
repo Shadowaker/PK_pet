@@ -1,14 +1,14 @@
 #pragma once
 
 /* Touch gesture recognizer: pure C (host tests in tests/pet_host/test_gesture.c).
- * Feed it the finger state every ~20 ms (also while not touching, for the double-tap timeout). */
+ * Feed it the finger state every ~20 ms. No double tap (owner, 2026-12-08): a tap is reported at
+ * release, without waiting for a possible second tap. */
 
 #include <stdbool.h>
 #include <stdint.h>
 
 #define GEST_SLOP_PX         12    /* movement still counted as "not moving" */
 #define GEST_TAP_MAX_MS      300   /* a tap is shorter than this */
-#define GEST_DOUBLE_GAP_MS   280   /* second tap must start within this after the first ends */
 #define GEST_LONG_MS         700   /* held still this long = long press */
 #define GEST_SWIPE_MIN_PX    60    /* straight distance for a swipe */
 #define GEST_SWIPE_MAX_MS    700   /* swipes are quick */
@@ -20,7 +20,6 @@
 typedef enum {
     GEST_NONE,
     GEST_TAP,
-    GEST_DOUBLE_TAP,
     GEST_LONG_PRESS,
     GEST_SWIPE_UP,
     GEST_SWIPE_DOWN,
@@ -41,8 +40,6 @@ typedef struct {
     int dir_x, dir_y;      /* -1, 0, +1 */
     bool moved;            /* left the slop circle */
     bool consumed;         /* long press or stroke already reported for this touch */
-    bool tap_pending;      /* a tap waiting to see if a second one follows */
-    uint32_t tap_up_ms;
 } gesture_rec_t;
 
 void gesture_init(gesture_rec_t *g);

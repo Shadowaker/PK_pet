@@ -35,6 +35,7 @@ static const char *TAG = "main";
 
 /* Buttons (button timer task: keep short, never block):
  *   PWR click: screen off/on      PLUS click: open/close the menu      BOOT click: back (close)
+ *   PLUS double-click: stats
  *   PLUS + BOOT held together: new egg.   PLUS/BOOT are ignored while the screen is off. */
 static void on_button(board_btn_id_t id, board_btn_event_t ev, void *ctx)
 {
@@ -46,7 +47,7 @@ static void on_button(board_btn_id_t id, board_btn_event_t ev, void *ctx)
         return;
     }
     if (!power_screen_is_on()) {
-        if (ev == BOARD_BTN_EV_CLICK) {
+        if (ev == BOARD_BTN_EV_CLICK || ev == BOARD_BTN_EV_DOUBLE_CLICK) {
             pet_service_post(PET_EV_ACTIVITY);   /* wakes the screen if it went off by itself */
         }
         return;
@@ -63,6 +64,8 @@ static void on_button(board_btn_id_t id, board_btn_event_t ev, void *ctx)
         pet_service_post(PET_EV_NEW_EGG);
     } else if (id == BOARD_BTN_ID_PLUS && ev == BOARD_BTN_EV_CLICK) {
         pet_service_post(PET_EV_BTN_PLUS);
+    } else if (id == BOARD_BTN_ID_PLUS && ev == BOARD_BTN_EV_DOUBLE_CLICK) {
+        pet_service_post(PET_EV_SHOW_STATS);     /* stats (owner, 2026-12-08: replaces the double tap) */
 
     } else if (id == BOARD_BTN_ID_BOOT && ev == BOARD_BTN_EV_CLICK) {
         pet_service_post(PET_EV_BTN_BOOT);
@@ -74,7 +77,6 @@ static void on_gesture(gesture_t g)
 {
     switch (g) {
     case GEST_TAP:        pet_service_post(PET_EV_TAP); break;
-    case GEST_DOUBLE_TAP: pet_service_post(PET_EV_DOUBLE_TAP); break;
     case GEST_LONG_PRESS: pet_service_post(PET_EV_LONG_PRESS); break;
     case GEST_SWIPE_UP:   pet_service_post(PET_EV_SWIPE_UP); break;
     case GEST_SWIPE_DOWN: pet_service_post(PET_EV_SWIPE_DOWN); break;

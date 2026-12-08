@@ -27,7 +27,7 @@ static void on_screen(lv_event_t *e)
     }
 }
 
-/* Feed the recognizer at a steady rate (also while released: double-tap timeout). */
+/* Feed the recognizer at a steady rate. */
 static void sample(lv_timer_t *t)
 {
     (void)t;

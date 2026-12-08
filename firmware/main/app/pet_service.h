@@ -17,7 +17,6 @@ typedef enum {
     PET_EV_NEW_EGG,        /* start over: the saved pet is replaced by a new egg */
     /* raw input (the service decides what it means) */
     PET_EV_TAP,
-    PET_EV_DOUBLE_TAP,
     PET_EV_LONG_PRESS,
     PET_EV_SWIPE_UP,
     PET_EV_SWIPE_DOWN,

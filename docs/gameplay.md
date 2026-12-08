@@ -128,8 +128,7 @@ apply once the clock is set.
 
 | Gesture | What it does |
 |---|---|
-| **Tap** the face | Poke: Mochi giggles. **5 pokes within 6 s** and it gets angry ("Stop poking!"). Taps on the egg or a sleeper do nothing. |
-| **Double tap** | Stats panel |
+| **Tap** the face | Poke: Mochi giggles right away (there's no double tap to wait for). **5 pokes within 6 s** and it gets angry ("Stop poking!"). Taps on the egg or a sleeper do nothing. |
 | **Long press** (0.7 s) | Sleep / wake |
 | **Swipe up** | Open the menu (or close an open panel) |
 | **Swipe down** | Close the menu / panel |
@@ -142,6 +141,7 @@ A tap while the menu, stats or settings are open just closes them.
 | Button | What it does |
 |---|---|
 | **PLUS** | Open / close the menu (also closes Stats or Settings) |
+| **PLUS double-click** | Stats panel |
 | **BOOT** | Back: closes whatever is open |
 | **PWR** | Screen off (Mochi dozes off first) / on (it opens its eyes) |
 | **PLUS + BOOT** held 1.5 s | New egg (starts over) |
