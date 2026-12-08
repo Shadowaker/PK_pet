@@ -87,7 +87,9 @@ static bool s_dimmed;
 static bool s_auto_off;                  /* screen went off by itself: a tap or movement wakes it */
 static int64_t s_awake_until_us;         /* screen off: no light sleep before this */
 static bool s_touch_woke;                /* light sleep ended by a touch (its interrupt was masked) */
+#if !CONFIG_PET_SLEEP_ON_USB
 static bool s_usb_noted;
+#endif
 static int s_batt_pct = -1;              /* smoothed; -1 = not read yet */
 static float s_batt_v;
 static bool s_charging;
@@ -896,12 +898,25 @@ static bool maybe_sleep(void)
         return false;
     }
     const int64_t now_us = esp_timer_get_time();
-    if (now_us < s_awake_until_us || uxQueueMessagesWaiting(s_queue) > 0 || audio_is_busy() ||
-        board_buttons_busy() || s_dirty_since_us >= 0) {
-        return false;   /* a save waits SAVE_DELAY_MS: let it happen first */
+    power_block_t block = POWER_BLOCK_COUNT;
+    if (now_us < s_awake_until_us) {
+        block = POWER_BLOCK_AWAKE_WINDOW;
+    } else if (uxQueueMessagesWaiting(s_queue) > 0) {
+        block = POWER_BLOCK_QUEUE;
+    } else if (audio_is_busy()) {
+        block = POWER_BLOCK_AUDIO;
+    } else if (board_buttons_busy()) {
+        block = POWER_BLOCK_BUTTONS;
+    } else if (s_dirty_since_us >= 0) {
+        block = POWER_BLOCK_SAVE;   /* a save waits SAVE_DELAY_MS: let it happen first */
+    }
+    if (block != POWER_BLOCK_COUNT) {
+        power_sleep_note_blocked(block);
+        return false;
     }
 #if !CONFIG_PET_SLEEP_ON_USB
     if (power_sleep_usb_host()) {
+        power_sleep_note_blocked(POWER_BLOCK_USB);
         if (!s_usb_noted) {
             s_usb_noted = true;
             ESP_LOGI(TAG, "PC on USB: no light sleep (keeps the serial port)");
@@ -916,7 +931,17 @@ static bool maybe_sleep(void)
     const bool on_use = s_auto_off;   /* a PWR-off only ends with a button */
     const power_wake_t w = power_sleep_light(SLEEP_MAX_MS, on_use);
     const int64_t after_us = esp_timer_get_time();
+#if CONFIG_PET_SLEEP_DEBUG
+    if (w != POWER_WAKE_NONE) {
+        static int64_t s_sleep_start_us;
+        vTaskDelay(pdMS_TO_TICKS(3000));   /* USB serial port re-attaches */
+        ESP_LOGI(TAG, "woke: %s, up %lld ms, since last debug log %lld ms", power_wake_name(w),
+                 (long long)(after_us / 1000), (long long)((after_us - s_sleep_start_us) / 1000));
+        s_sleep_start_us = esp_timer_get_time();
+    }
+#else
     ESP_LOGD(TAG, "woke: %s", power_wake_name(w));
+#endif
     switch (w) {
     case POWER_WAKE_NONE:
         s_awake_until_us = after_us + (int64_t)SLEEP_RETRY_MS * 1000;

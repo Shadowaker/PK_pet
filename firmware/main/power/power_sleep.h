@@ -18,6 +18,22 @@ typedef enum {
     POWER_WAKE_BUTTON,
 } power_wake_t;
 
+/* Why the screen-off loop did not sleep (counted for the log, see power_sleep_note_blocked). */
+typedef enum {
+    POWER_BLOCK_AWAKE_WINDOW,   /* just woke: time for a click / motion check */
+    POWER_BLOCK_QUEUE,          /* pet events waiting */
+    POWER_BLOCK_AUDIO,
+    POWER_BLOCK_BUTTONS,        /* button component busy */
+    POWER_BLOCK_SAVE,           /* a save is pending */
+    POWER_BLOCK_USB,            /* PC on USB */
+    POWER_BLOCK_LINE_TOUCH,     /* wake line already active: touch INT low */
+    POWER_BLOCK_LINE_MOTION,    /* IMU INT1 high */
+    POWER_BLOCK_LINE_BUTTON,
+    POWER_BLOCK_COUNT,
+} power_block_t;
+
+void power_sleep_note_blocked(power_block_t why);
+
 /* Once at start, after the board drivers: keeps the driven board pins (battery latch, LCD,
  * touch reset, amplifier, I2C, I2S out) as they are during sleep instead of floating. */
 esp_err_t power_sleep_init(void);
