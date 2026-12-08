@@ -52,6 +52,9 @@ static const char *TAG = "pet";
 #define SLEEP_MAX_MS     30000           /* screen off: light sleep, waking this often for pet time */
 #define WAKE_AWAKE_MS    1000            /* after a touch/button wake: stay up for the click etc. */
 #define SLEEP_RETRY_MS   200             /* a wake line was already active: try again after this */
+#define SYNC_HOUR        4               /* daily clock sync at 04:00 local time ... */
+#define SYNC_DAY_S       (24 * 3600)     /* ... or 24 h after the last good one if 04:00 failed */
+#define SYNC_NO_CLOCK_S  3600            /* clock not set at all: try every hour */
 #define BATT_EVERY_MS    30000
 #define BATT_ICON_BELOW  20              /* battery icon on the face at/below this % (or charging) */
 #define BATT_LOW         15              /* low-battery reaction at/below this % */
@@ -94,6 +97,10 @@ static bool s_touch_woke;                /* light sleep ended by a touch (its in
 #if !CONFIG_PET_SLEEP_ON_USB
 static bool s_usb_noted;
 #endif
+static bool s_sync_by_hand;              /* "Sync now": toast the result */
+static bool s_boot_sync_tried;
+static int64_t s_last_try_us;            /* clock not set: retry hourly (uptime) */
+static time_t s_last_try_epoch, s_last_ok_epoch;
 static int s_batt_pct = -1;              /* smoothed; -1 = not read yet */
 static float s_batt_v;
 static bool s_charging;
@@ -463,7 +470,6 @@ static void screen_button(void)
         s_dimmed = false;
         power_screen_set(false);
         audio_set_alerts_only(true);   /* dark: only the warning may sound */
-        net_wifi_pause();              /* radio off while dark; light sleep can't keep a link */
     } else {
         power_screen_set(true);              /* eyes still closed (or the egg) */
         s_auto_off = false;
@@ -483,7 +489,6 @@ static void screen_button(void)
             audio_play(SFX_CHIRP);
         }
         input_motion_set_low_power(false);   /* full-rate motion again (~100 ms) */
-        net_wifi_resume();
     }
 }
 
@@ -494,10 +499,26 @@ static void show_settings(void)
     char wifi[64], clock[16], date[32], ssid[33];
     const net_state_t st = net_wifi_state();
     net_wifi_ssid(ssid, sizeof(ssid));
+    const time_t synced = net_time_last_sync();
+    char when[24] = "";
+    if (synced > 0) {
+        struct tm st_tm, now_tm;
+        const time_t now = time(NULL);
+        localtime_r(&synced, &st_tm);
+        localtime_r(&now, &now_tm);
+        strftime(when, sizeof(when), st_tm.tm_yday == now_tm.tm_yday ? "%H:%M" : "%a %H:%M", &st_tm);
+    }
     switch (st) {
-    case NET_CONNECTED:  snprintf(wifi, sizeof(wifi), "Connected: %s", ssid); break;
-    case NET_CONNECTING: snprintf(wifi, sizeof(wifi), "Connecting to %s...", ssid); break;
+    case NET_CONNECTED:
+    case NET_CONNECTING: snprintf(wifi, sizeof(wifi), "Syncing with %s...", ssid); break;
     case NET_OFFLINE:    snprintf(wifi, sizeof(wifi), "Can't reach %s", ssid); break;
+    case NET_IDLE:
+        if (synced > 0) {
+            snprintf(wifi, sizeof(wifi), "%s - synced %s", ssid, when);
+        } else {
+            snprintf(wifi, sizeof(wifi), "%s - not synced yet", ssid);
+        }
+        break;
     default:             snprintf(wifi, sizeof(wifi), "Not set up"); break;
     }
     if (net_time_valid()) {
@@ -559,6 +580,15 @@ static void settings_action(int arg)
         break;
     case UI_SET_WIFI_CANCEL:
         net_wifi_setup_stop();
+        show_settings();
+        break;
+    case UI_SET_WIFI_SYNC:
+        if (net_wifi_sync()) {
+            s_sync_by_hand = true;
+            toast("Syncing the clock...");
+        } else {
+            toast(net_wifi_state() == NET_NOT_SET_UP ? "Set up Wi-Fi first" : "Already syncing");
+        }
         show_settings();
         break;
     case UI_SET_VOLUME:
@@ -685,10 +715,13 @@ static void handle(pet_event_t ev, int arg)
         break;
     case PET_EV_NET_STATE:
         if (arg == NET_CONNECTED) {
-            net_time_start_sync();
-            if (settings_open()) {
-                toast("Wi-Fi connected!");
+            net_time_sync_begin();     /* joined: ask the time server */
+        } else if (arg == NET_IDLE || arg == NET_OFFLINE) {
+            net_time_sync_end();       /* session over, radio off */
+            if (s_sync_by_hand && settings_open()) {
+                toast(arg == NET_IDLE ? "Clock synced!" : "Can't reach Wi-Fi");
             }
+            s_sync_by_hand = false;
         }
         if (settings_open()) {
             show_settings();
@@ -696,6 +729,8 @@ static void handle(pet_event_t ev, int arg)
         break;
     case PET_EV_TIME_SYNCED:
         clock_arrived();
+        s_last_ok_epoch = time(NULL);
+        net_wifi_sync_done();          /* -> NET_IDLE, radio off */
         break;
     case PET_EV_TAP:
         if (!close_overlays()) {
@@ -933,6 +968,42 @@ static void battery_tick(int64_t now_us)
     }
 }
 
+/* Clock sync over Wi-Fi (the radio is off otherwise; owner, 2026-12-08): once at boot, then daily
+ * at SYNC_HOUR; if that fails, once more 24 h after the last good sync. With no clock at all
+ * (after a power cut), every hour. A failed session is not retried before the next slot. */
+static void sync_tick(int64_t now_us)
+{
+    const net_state_t st = net_wifi_state();
+    if (st == NET_NOT_SET_UP || net_wifi_busy()) {
+        return;
+    }
+    time_t now;
+    const bool valid = clock_valid(&now);
+    bool due;
+    if (!s_boot_sync_tried) {
+        due = true;
+    } else if (!valid) {
+        due = now_us - s_last_try_us >= (int64_t)SYNC_NO_CLOCK_S * 1000000;
+    } else {
+        struct tm lt;
+        localtime_r(&now, &lt);
+        lt.tm_hour = SYNC_HOUR;
+        lt.tm_min = lt.tm_sec = 0;
+        time_t slot = mktime(&lt);           /* today's 04:00 ... */
+        if (slot > now) {
+            slot -= SYNC_DAY_S;              /* ... or yesterday's, if it's before 04:00 */
+        }
+        const time_t fallback = s_last_ok_epoch + SYNC_DAY_S;
+        due = (s_last_try_epoch < slot && s_last_ok_epoch < slot) ||
+              (s_last_ok_epoch > 0 && now >= fallback && s_last_try_epoch < fallback);
+    }
+    if (due && net_wifi_sync()) {
+        s_boot_sync_tried = true;
+        s_last_try_us = now_us;
+        s_last_try_epoch = valid ? now : 0;
+    }
+}
+
 /* Screen off and nothing going on: light sleep until the timer, a button, or (screen off by
  * itself) a touch. Returns true if it slept. */
 static bool maybe_sleep(void)
@@ -952,6 +1023,8 @@ static bool maybe_sleep(void)
         block = POWER_BLOCK_BUTTONS;
     } else if (s_dirty_since_us >= 0) {
         block = POWER_BLOCK_SAVE;   /* a save waits SAVE_DELAY_MS: let it happen first */
+    } else if (net_wifi_busy()) {
+        block = POWER_BLOCK_NET;    /* a clock sync is running (~5-10 s) */
     }
     if (block != POWER_BLOCK_COUNT) {
         power_sleep_note_blocked(block);
@@ -1033,6 +1106,7 @@ static void tick(void)
         lvgl_port_unlock();
     }
     sounds_of_life(now_us);
+    sync_tick(now_us);
     power_tick(now_us);
     battery_tick(now_us);
     if (s_dirty_since_us >= 0 && now_us - s_dirty_since_us >= (int64_t)SAVE_DELAY_MS * 1000) {

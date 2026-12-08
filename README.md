@@ -102,9 +102,14 @@ scale and are ignored). The hardware test (`PET_HW_TEST`) still uses the full ba
 ### Screen off
 - Light sleep whenever nothing is going on; a timer wakes it every 30 s for pet time, the
   battery check and attention calls (~90 % or more of dark time asleep, measured 2026-12-08).
-- Wi-Fi radio off; it reconnects when the screen comes back on.
+- (Wi-Fi: see below, the radio is off anyway.)
 - IMU in low-power accelerometer mode (one reading per wake keeps "lying flat -> dozes off" working).
 - No light sleep while a PC is on USB (the ESP32-S3's USB serial port can't survive it).
+
+### Wi-Fi: clock syncs only
+The radio is off except for ~6 s sync sessions: at boot, daily at 04:00 (if that fails, once more
+24 h after the last good sync), every hour while the clock isn't set, and on Settings → **Sync now**.
+No retrying in between. Each sync logs the clock drift. Details: `docs/battery_improv.md` section 4.
 
 ### Always
 - CPU frequency scaling: 240 MHz while a frame or a sound is rendered (or Wi-Fi needs it),
@@ -117,8 +122,8 @@ scale and are ignored). The hardware test (`PET_HW_TEST`) still uses the full ba
 - **Empty: <= 3.40 V** (smoothed) for 3 readings in a row (90 s), not charging: Mochi says goodbye,
   the pet is saved and the board switches its own power off (power latch) to protect the LiPo.
   Charge it, then press PWR (or plug in USB) to start again.
-- Rough life (estimated from datasheet figures, **not measured**): screen on ~6-8 h; with about
-  an hour of screen per day, ~4-5 days between charges.
+- Rough life (estimated from datasheet figures, **not measured**): screen on ~9-14 h; with about
+  an hour of screen per day, ~5 days between charges.
 
 ### Diagnostics
 - Every minute: `pet: power: up … s, light sleep N times, … s asleep, battery … %`.

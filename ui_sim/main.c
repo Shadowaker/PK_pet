@@ -121,7 +121,7 @@ static void face_start(void)
     }
     if (s_settings || s_setup) {
         ui_settings_create(NULL);
-        const ui_settings_data_t d = { "Connected: HomeNetwork", "14:32", "Thu 4 Dec",
+        const ui_settings_data_t d = { "HomeNetwork - synced 04:12", "14:32", "Thu 4 Dec",
                                        "Central Europe (Paris, Berlin, Rome, Madrid)", 60, 80, s_setup, "Mochi-Setup",
                                        "192.168.4.1" };
         ui_settings_show(&d);

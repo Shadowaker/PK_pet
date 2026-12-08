@@ -11,6 +11,7 @@ typedef enum {
     UI_SET_CLOSE,           /* swiped down */
     UI_SET_WIFI_SETUP,      /* "Set up Wi-Fi" pressed */
     UI_SET_WIFI_CANCEL,     /* leave setup mode */
+    UI_SET_WIFI_SYNC,       /* "Sync now" pressed */
     UI_SET_VOLUME,          /* value = 0..100 */
     UI_SET_BRIGHTNESS,      /* value = 10..100 */
     UI_SET_RESET_PET,       /* confirmed */

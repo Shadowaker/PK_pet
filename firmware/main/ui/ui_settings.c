@@ -62,6 +62,7 @@ static void emit(ui_settings_action_t a, int v)
 /* ------------------------------------------------------------------ events */
 
 static void on_wifi(lv_event_t *e)        { (void)e; emit(UI_SET_WIFI_SETUP, 0); }
+static void on_sync(lv_event_t *e)        { (void)e; emit(UI_SET_WIFI_SYNC, 0); }
 static void on_wifi_cancel(lv_event_t *e) { (void)e; emit(UI_SET_WIFI_CANCEL, 0); }
 static void on_tz_prev(lv_event_t *e)     { (void)e; emit(UI_SET_TZ_PREV, 0); }
 static void on_tz_next(lv_event_t *e)     { (void)e; emit(UI_SET_TZ_NEXT, 0); }
@@ -147,9 +148,12 @@ static void page_wifi_time(lv_obj_t *t)
     lv_label_set_long_mode(s_wifi, LV_LABEL_LONG_DOT);
     lv_obj_set_style_text_align(s_wifi, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_align(s_wifi, LV_ALIGN_TOP_MID, 0, 38);
-    lv_obj_t *w = button(t, "Set up Wi-Fi", &lv_font_montserrat_20, BTN, ACCENT, 200, 40);
-    lv_obj_align(w, LV_ALIGN_TOP_MID, 0, 60);
+    lv_obj_t *w = button(t, "Set up Wi-Fi", &lv_font_montserrat_14, BTN, ACCENT, 104, 40);
+    lv_obj_align(w, LV_ALIGN_TOP_MID, -56, 60);
     lv_obj_add_event_cb(w, on_wifi, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *sy = button(t, LV_SYMBOL_REFRESH " Sync now", &lv_font_montserrat_14, BTN, ACCENT, 104, 40);
+    lv_obj_align(sy, LV_ALIGN_TOP_MID, 56, 60);
+    lv_obj_add_event_cb(sy, on_sync, LV_EVENT_CLICKED, NULL);
 
     s_clock = label(t, &lv_font_montserrat_28, TEXT, "");
     lv_obj_align(s_clock, LV_ALIGN_TOP_MID, 0, 108);

@@ -28,7 +28,7 @@ all the time. Turning the screen off only saved the backlight.
 | # | Change | Effect (estimated) | Main files |
 |---|---|---|---|
 | 1 | Light sleep while the screen is off | Biggest saving: the chip sleeps ~90 % or more of dark time | `power/power_sleep.c`, `app/pet_service.c` |
-| 2 | Wi-Fi radio off while the screen is off | Removes the radio's draw in the dark (and light sleep can't keep a link anyway) | `net/net_wifi.c` |
+| 2 | Wi-Fi radio off except for short clock syncs (boot, daily 04:00, "Sync now") | Removes the radio's draw almost completely, screen on or off | `net/net_wifi.c`, `net/net_time.c`, `app/pet_service.c` |
 | 3 | IMU in low-power accelerometer mode while asleep | Gyro off, accel at 21 Hz low power | `board/board_imu.c`, `input/input_motion.c` |
 | 4 | Speaker codec + amplifier off when idle, microphone off | A few mA saved at all times | `board/board_audio.c`, `audio/audio_service.c` |
 | 5 | CPU frequency scaling 80–240 MHz | Lower draw while the screen is on and idle | `main.c`, `ui/ui_lvgl.c`, `audio/audio_service.c` |
@@ -158,17 +158,47 @@ would be caught if it happens again.
 
 ---
 
-## 4. Wi-Fi off while the screen is off
+## 4. Wi-Fi only for clock syncs
 
-`net_wifi_pause()` / `net_wifi_resume()` (called by the pet service when the screen turns off/on)
-stop and restart the Wi-Fi driver (`esp_wifi_stop()` / `esp_wifi_start()`).
+Until voice (Phase 7), Wi-Fi is only used to set the clock, so the radio is **off** except for short
+**sync sessions** (owner's decision, 2026-12-08). A first version only switched it off while the
+screen was off. The current one keeps it off with the screen on too.
 
-- While paused, disconnect events and the retry timer are ignored, so there are no reconnect attempts.
-- On resume the state goes back to "connecting" and the normal reconnect logic runs.
-- Setup mode (the "Mochi-Setup" network) is never paused.
+### 4.1 Session (`net_wifi_sync()`)
+1. Radio on, join the saved network (reconnect every 3 s inside the session).
+2. On "got IP", the pet service starts SNTP (`net_time_sync_begin()`).
+3. On the time server's answer, the clock is set, SNTP stopped and the radio switched off
+   (`net_wifi_sync_done()` → state `NET_IDLE`).
+4. If that hasn't happened after **45 s**, the session ends as `NET_OFFLINE` with the radio off.
+   There is no retrying beyond the session.
 
-The clock keeps running from the ESP32-S3's internal RTC timer while Wi-Fi is off. SNTP corrects
-it again after reconnecting.
+Measured on the board: radio on for **about 6 s** per sync (2.6 s → 8.4 s after boot).
+The board doesn't light-sleep while a session runs (`POWER_BLOCK_NET`).
+
+### 4.2 Schedule (`sync_tick()` in `app/pet_service.c`)
+
+| When | |
+|---|---|
+| Boot | Once, if a network is saved |
+| Daily | At **04:00** local time (`SYNC_HOUR`) |
+| 04:00 failed | Once more, **24 h after the last successful sync** |
+| Clock not set at all (after a power cut) | **Every hour** until it works (`SYNC_NO_CLOCK_S`) |
+| Settings → **Sync now** | On demand; a toast reports "Clock synced!" or "Can't reach Wi-Fi" |
+| After saving a network in the setup page | Right away |
+
+Setup mode (the "Mochi-Setup" network) turns the radio on for as long as the setup screen is open.
+
+### 4.3 Drift
+Each sync logs how far the board's clock was off, e.g.
+`net_time: clock drift: +3.2 s (24.0 h since the last sync)`. While awake the clock runs from the
+crystal. During light sleep it runs from the internal RC oscillator, which is less precise. After
+a few days the log shows whether once a day is enough.
+
+The clock keeps running across resets and sleep (ESP32-S3 RTC timer). Only a power cut loses it.
+
+### 4.4 Settings, Wi-Fi page
+Status line: `HomeNet - synced 04:12` (`synced Mon 04:12` if not today), `Syncing with HomeNet...`,
+`Can't reach HomeNet`, or `Not set up`. Two buttons: **Set up Wi-Fi** and **Sync now**.
 
 ---
 
@@ -348,16 +378,17 @@ Estimated current, from typical datasheet values:
 
 | Mode | Estimate |
 |---|---|
-| Screen on (35 % backlight, Wi-Fi connected, frequency scaling) | ~80–120 mA |
+| Screen on (35 % backlight, radio off, frequency scaling) | ~60–90 mA |
 | Screen off, light sleep (average) | ~3–6 mA |
+| One clock sync | ~6 s at ~100 mA ≈ 0.2 mAh: negligible |
 
 With the 1000 mAh battery (about 850 mAh usable before the warning and cut-off):
 
 | Use | Estimate |
 |---|---|
-| Screen on all the time | ~7–10 h |
+| Screen on all the time | ~9–14 h |
 | Screen off all the time | ~6–10 days |
-| About 1 h of screen per day | **~4–5 days** |
+| About 1 h of screen per day | **~5 days** |
 
 To replace these with real numbers: measure the current in series with the battery in each mode
 (screen on, dimmed, dark) and record it in `README.md`.
@@ -369,6 +400,8 @@ To replace these with real numbers: measure the current in series with the batte
 | Value | Default | File |
 |---|---|---|
 | `SLEEP_MAX_MS` (timer wake) | 30000 | `app/pet_service.c` |
+| `SYNC_HOUR` / `SYNC_NO_CLOCK_S` | 4 / 3600 | `app/pet_service.c` |
+| `SESSION_MS` (Wi-Fi sync session limit) | 45000 | `net/net_wifi.c` |
 | `WAKE_AWAKE_MS` (awake after touch/button wake) | 1000 | `app/pet_service.c` |
 | `DIM_AFTER_MS` / `OFF_AFTER_MS` | 20000 / 90000 | `app/pet_service.c` |
 | `BATT_OFF_V` / `BATT_OFF_READS` | 3.40 V / 3 | `app/pet_service.c` |

@@ -15,18 +15,16 @@
 static const char *TAG = "net_wifi";
 
 #define MAX_SCAN          16
-#define RETRY_MIN_MS      1000
-#define RETRY_MAX_MS      60000
-#define OFFLINE_AFTER     5          /* failed attempts before we call it offline */
+#define SESSION_MS        45000      /* one sync session: connect + clock, then the radio goes off */
+#define RETRY_MS          3000       /* reconnect inside a session */
 #define SWITCH_DELAY_MS   2500       /* setup page -> saved network */
 
 static net_state_cb_t s_cb;
 static volatile net_state_t s_state = NET_NOT_SET_UP;
 static esp_netif_t *s_sta, *s_ap;
-static esp_timer_handle_t s_retry_timer, s_switch_timer;
-static uint32_t s_retry_ms = RETRY_MIN_MS;
-static int s_failures;
-static volatile bool s_paused;
+static esp_timer_handle_t s_retry_timer, s_session_timer, s_switch_timer;
+static volatile bool s_session;     /* a sync session is running (radio on) */
+static bool s_radio_on;
 static char s_scan[MAX_SCAN][33];
 static int s_scan_n;
 
@@ -64,54 +62,77 @@ void net_wifi_ssid(char *buf, size_t len)
     }
 }
 
+static void radio(bool on)
+{
+    if (on == s_radio_on) {
+        return;
+    }
+    const esp_err_t err = on ? esp_wifi_start() : esp_wifi_stop();
+    s_radio_on = on && err == ESP_OK;
+    ESP_LOGI(TAG, "radio %s: %s", on ? "on" : "off", esp_err_to_name(err));
+}
+
 static void connect_saved(void)
 {
     wifi_config_t cfg;
     if (!load(&cfg)) {
-        set_state(NET_NOT_SET_UP);
         return;
     }
     cfg.sta.threshold.authmode = WIFI_AUTH_OPEN;   /* accept any security the network uses */
     esp_wifi_set_config(WIFI_IF_STA, &cfg);
-    if (s_state != NET_OFFLINE) {
-        set_state(NET_CONNECTING);
-    }
     esp_wifi_connect();
+}
+
+/* End of a session: radio off; ok = the clock was synced. */
+static void session_end(bool ok)
+{
+    if (!s_session) {
+        return;
+    }
+    s_session = false;
+    esp_timer_stop(s_retry_timer);
+    esp_timer_stop(s_session_timer);
+    radio(false);
+    set_state(ok ? NET_IDLE : NET_OFFLINE);
 }
 
 static void retry_cb(void *arg)
 {
     (void)arg;
-    if (!s_paused && s_state != NET_SETUP_MODE && s_state != NET_CONNECTED) {
+    if (s_session && s_state == NET_CONNECTING) {
         connect_saved();
     }
+}
+
+static void session_timeout_cb(void *arg)
+{
+    (void)arg;
+    ESP_LOGW(TAG, "sync session timed out");
+    session_end(false);
 }
 
 static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     (void)arg;
     if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
-        if (!s_paused && s_state != NET_SETUP_MODE) {
+        if (s_session) {
             connect_saved();
         }
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
-        if (s_paused || s_state == NET_SETUP_MODE || s_state == NET_NOT_SET_UP) {
-            return;
+        if (!s_session) {
+            return;   /* radio switched off, or setup mode */
         }
         const wifi_event_sta_disconnected_t *d = data;
-        s_failures++;
-        ESP_LOGW(TAG, "disconnected (reason %d), retry in %lu ms", d->reason, (unsigned long)s_retry_ms);
-        if (s_failures >= OFFLINE_AFTER) {
-            set_state(NET_OFFLINE);
-        }
-        esp_timer_start_once(s_retry_timer, (uint64_t)s_retry_ms * 1000);
-        s_retry_ms = s_retry_ms * 2 > RETRY_MAX_MS ? RETRY_MAX_MS : s_retry_ms * 2;
+        ESP_LOGW(TAG, "disconnected (reason %d), retry in %d ms", d->reason, RETRY_MS);
+        set_state(NET_CONNECTING);
+        esp_timer_stop(s_retry_timer);
+        esp_timer_start_once(s_retry_timer, (uint64_t)RETRY_MS * 1000);
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
         const ip_event_got_ip_t *e = data;
         ESP_LOGI(TAG, "got IP " IPSTR, IP2STR(&e->ip_info.ip));
-        s_failures = 0;
-        s_retry_ms = RETRY_MIN_MS;
-        set_state(NET_CONNECTED);
+        if (s_session) {
+            set_state(NET_CONNECTED);   /* -> the pet service starts the clock sync */
+        }
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_AP_STACONNECTED) {
         ESP_LOGI(TAG, "a phone joined " NET_SETUP_AP_SSID);
     }
@@ -135,18 +156,17 @@ esp_err_t net_wifi_start(net_state_cb_t cb)
 
     const esp_timer_create_args_t rt = { .callback = retry_cb, .name = "wifi_retry" };
     ESP_ERROR_CHECK(esp_timer_create(&rt, &s_retry_timer));
+    const esp_timer_create_args_t st = { .callback = session_timeout_cb, .name = "wifi_session" };
+    ESP_ERROR_CHECK(esp_timer_create(&st, &s_session_timer));
+    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
 
     wifi_config_t cfg;
     const bool saved = load(&cfg);
-    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
-    ESP_ERROR_CHECK(esp_wifi_start());   /* STA_START event -> connect if a network is saved */
-    if (!saved) {
-        set_state(NET_NOT_SET_UP);
-        if (s_cb != NULL) {
-            s_cb(NET_NOT_SET_UP);
-        }
+    s_state = saved ? NET_IDLE : NET_NOT_SET_UP;
+    ESP_LOGI(TAG, "ready, radio off (%s)", saved ? "network saved" : "not set up");
+    if (s_cb != NULL) {
+        s_cb(s_state);
     }
-    ESP_LOGI(TAG, "started (%s)", saved ? "network saved" : "not set up");
     return ESP_OK;
 }
 
@@ -155,30 +175,32 @@ net_state_t net_wifi_state(void)
     return s_state;
 }
 
-void net_wifi_pause(void)
+bool net_wifi_sync(void)
 {
-    if (s_paused || s_state == NET_SETUP_MODE) {
-        return;
+    wifi_config_t cfg;
+    if (s_session || s_state == NET_SETUP_MODE || !load(&cfg)) {
+        return false;
     }
-    s_paused = true;
-    esp_timer_stop(s_retry_timer);
-    const esp_err_t err = esp_wifi_stop();
-    ESP_LOGI(TAG, "paused (radio off): %s", esp_err_to_name(err));
+    s_session = true;
+    ESP_LOGI(TAG, "sync session: %s", (const char *)cfg.sta.ssid);
+    set_state(NET_CONNECTING);
+    esp_timer_start_once(s_session_timer, (uint64_t)SESSION_MS * 1000);
+    if (s_radio_on) {
+        connect_saved();
+    } else {
+        radio(true);   /* STA_START event -> connect_saved() */
+    }
+    return true;
 }
 
-void net_wifi_resume(void)
+void net_wifi_sync_done(void)
 {
-    if (!s_paused) {
-        return;
-    }
-    s_paused = false;
-    s_failures = 0;
-    s_retry_ms = RETRY_MIN_MS;
-    if (s_state == NET_CONNECTED || s_state == NET_OFFLINE) {
-        set_state(NET_CONNECTING);   /* the link went down with the radio */
-    }
-    const esp_err_t err = esp_wifi_start();   /* STA_START event -> connect_saved() */
-    ESP_LOGI(TAG, "resumed: %s", esp_err_to_name(err));
+    session_end(true);
+}
+
+bool net_wifi_busy(void)
+{
+    return s_session || s_state == NET_SETUP_MODE;
 }
 
 static void do_scan(void)
@@ -225,10 +247,15 @@ esp_err_t net_wifi_setup_start(void)
     if (s_state == NET_SETUP_MODE) {
         return ESP_OK;
     }
-    esp_timer_stop(s_retry_timer);
+    if (s_session) {
+        s_session = false;              /* abandon a running sync: the radio stays on */
+        esp_timer_stop(s_retry_timer);
+        esp_timer_stop(s_session_timer);
+        esp_wifi_disconnect();
+    }
     set_state(NET_SETUP_MODE);
-    esp_wifi_disconnect();
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_APSTA));
+    radio(true);
     do_scan();   /* before phones join: scanning hops channels */
     wifi_config_t ap = { 0 };
     strlcpy((char *)ap.ap.ssid, NET_SETUP_AP_SSID, sizeof(ap.ap.ssid));
@@ -246,11 +273,14 @@ void net_wifi_setup_stop(void)
         return;
     }
     net_portal_stop();
+    radio(false);
     esp_wifi_set_mode(WIFI_MODE_STA);
-    s_failures = 0;
-    s_retry_ms = RETRY_MIN_MS;
-    s_state = NET_CONNECTING;   /* connect_saved() reports NOT_SET_UP if nothing is saved */
-    connect_saved();
+    wifi_config_t cfg;
+    s_state = load(&cfg) ? NET_IDLE : NET_NOT_SET_UP;
+    if (s_cb != NULL) {
+        s_cb(s_state);
+    }
+    net_wifi_sync();   /* a (new) network saved: set the clock now */
 }
 
 static void switch_cb(void *arg)
@@ -295,6 +325,7 @@ const char *net_state_name(net_state_t s)
     case NET_CONNECTING: return "connecting";
     case NET_CONNECTED:  return "connected";
     case NET_OFFLINE:    return "offline";
+    case NET_IDLE:       return "idle (radio off)";
     case NET_SETUP_MODE: return "setup mode";
     }
     return "?";

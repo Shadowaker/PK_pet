@@ -3,7 +3,10 @@
 #include <stdlib.h>
 #include <time.h>
 
+#include <sys/time.h>
+
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "esp_netif_sntp.h"
 #include "nvs.h"
 
@@ -39,6 +42,11 @@ static const struct {
 static int s_zone;
 static net_time_cb_t s_on_sync;
 static bool s_started;
+static time_t s_last_sync;
+/* Clock reading when the sync was requested: the drift is measured against it. esp_timer runs
+ * from the crystal while awake (a session never sleeps), so it bridges the request time. */
+static struct timeval s_req_tv;
+static int64_t s_req_us;
 
 static void apply_zone(void)
 {
@@ -48,7 +56,15 @@ static void apply_zone(void)
 
 static void on_sntp(struct timeval *tv)
 {
-    (void)tv;
+    if (s_req_tv.tv_sec >= VALID_AFTER && tv != NULL) {
+        /* Our clock's guess at this moment vs. the server's time: + = our clock was slow. */
+        const double ours = (double)s_req_tv.tv_sec + s_req_tv.tv_usec / 1e6 +
+                            (double)(esp_timer_get_time() - s_req_us) / 1e6;
+        const double theirs = (double)tv->tv_sec + tv->tv_usec / 1e6;
+        const double hours = s_last_sync > 0 ? (double)(tv->tv_sec - s_last_sync) / 3600.0 : 0.0;
+        ESP_LOGI(TAG, "clock drift: %+.1f s (%.1f h since the last sync)", theirs - ours, hours);
+    }
+    s_last_sync = tv != NULL ? tv->tv_sec : time(NULL);
     time_t now = time(NULL);
     struct tm lt;
     localtime_r(&now, &lt);
@@ -73,17 +89,30 @@ void net_time_init(net_time_cb_t on_sync)
     apply_zone();
 }
 
-void net_time_start_sync(void)
+void net_time_sync_begin(void)
 {
-    if (s_started) {
-        return; /* SNTP keeps re-syncing on its own (every hour by default) */
-    }
+    net_time_sync_end();   /* a fresh request each session */
+    gettimeofday(&s_req_tv, NULL);
+    s_req_us = esp_timer_get_time();
     esp_sntp_config_t cfg = ESP_NETIF_SNTP_DEFAULT_CONFIG("pool.ntp.org");
     cfg.sync_cb = on_sntp;
     if (esp_netif_sntp_init(&cfg) == ESP_OK) {
         s_started = true;
-        ESP_LOGI(TAG, "SNTP started");
+        ESP_LOGI(TAG, "asking the time server");
     }
+}
+
+void net_time_sync_end(void)
+{
+    if (s_started) {
+        esp_netif_sntp_deinit();
+        s_started = false;
+    }
+}
+
+time_t net_time_last_sync(void)
+{
+    return s_last_sync;
 }
 
 bool net_time_valid(void)

@@ -13,7 +13,7 @@ static const char *TAG = "power_sleep";
 
 /* Totals in RTC memory: they survive a reset (opening the USB serial port resets the board),
  * only a power cut clears them. Logged at the next boot, then started again. */
-#define TOTALS_MAGIC 0x534C5033u   /* "SLP3" (layout changed) */
+#define TOTALS_MAGIC 0x534C5034u   /* "SLP4" (layout changed) */
 typedef struct {
     uint32_t magic;
     uint32_t count;
@@ -48,10 +48,11 @@ static void log_previous_run(void)
                  (unsigned long)(s_t.asleep_us / 1000000), (unsigned long)s_t.woke[POWER_WAKE_TIMER],
                  (unsigned long)s_t.woke[POWER_WAKE_TOUCH], (unsigned long)s_t.woke[POWER_WAKE_BUTTON], (int)why);
         ESP_LOGI(TAG, "previous run, not slept because (x ~0.1 s): awake-window %lu, events %lu, audio %lu, "
-                      "buttons %lu, save %lu, usb %lu, touch-line %lu, button-line %lu",
+                      "buttons %lu, save %lu, usb %lu, wifi %lu, touch-line %lu, button-line %lu",
                  (unsigned long)s_t.blocked[POWER_BLOCK_AWAKE_WINDOW], (unsigned long)s_t.blocked[POWER_BLOCK_QUEUE],
                  (unsigned long)s_t.blocked[POWER_BLOCK_AUDIO], (unsigned long)s_t.blocked[POWER_BLOCK_BUTTONS],
                  (unsigned long)s_t.blocked[POWER_BLOCK_SAVE], (unsigned long)s_t.blocked[POWER_BLOCK_USB],
+                 (unsigned long)s_t.blocked[POWER_BLOCK_NET],
                  (unsigned long)s_t.blocked[POWER_BLOCK_LINE_TOUCH], (unsigned long)s_t.blocked[POWER_BLOCK_LINE_BUTTON]);
     } else {
         ESP_LOGI(TAG, "no totals from a previous run (power-on reset %d)", (int)why);

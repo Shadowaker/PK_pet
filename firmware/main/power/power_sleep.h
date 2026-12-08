@@ -25,6 +25,7 @@ typedef enum {
     POWER_BLOCK_BUTTONS,        /* button component busy */
     POWER_BLOCK_SAVE,           /* a save is pending */
     POWER_BLOCK_USB,            /* PC on USB */
+    POWER_BLOCK_NET,            /* clock sync over Wi-Fi running */
     POWER_BLOCK_LINE_TOUCH,     /* wake line already active: touch INT low */
     POWER_BLOCK_LINE_BUTTON,
     POWER_BLOCK_COUNT,
