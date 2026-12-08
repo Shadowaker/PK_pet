@@ -8,7 +8,7 @@
  *   --toast TEXT   show a toast message (\n = new line)
  *   --egg P        egg hatching progress 0..1 (with --expr EGG)
  *   --menu / --stats   open the action menu / the stats panel (sample data)
- *   --page N       settings page 0..2 (with --settings)
+ *   --page N       settings page 0..2 (with --settings) or menu page 0..1 (with --menu)
  *   --care P,M     P poops (0..3) and need tags M (1 sick 2 hungry 4 tired 8 dirty 16 bored)
  *   --drag X0,Y0,X1,Y1,MS   a finger drag from 300 ms on (headless only)
  *   --batt P[,c]   battery icon at P percent (",c" = charging)
@@ -111,6 +111,9 @@ static void face_start(void)
     ui_stats_create(NULL);
     if (s_menu) {
         ui_menu_open(false);
+        if (s_page >= 0) {
+            ui_menu_set_page(s_page);
+        }
     }
     if (s_game_ms >= 0) {
         ui_game_create(NULL);

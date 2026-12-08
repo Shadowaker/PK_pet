@@ -150,6 +150,15 @@ During the mini-game the buttons are ignored.
 
 ### 6.3 Menu
 
+Swipe up or press PLUS. The menu fills the screen with **two pages of four big tiles**; swipe
+left/right to switch pages (dots at the bottom), swipe down / BOOT / PLUS to close. It always
+opens on page 1.
+
+| Page 1: everyday | Page 2: occasionally |
+|---|---|
+| Feed · Play · Clean · Sleep/Wake | Game · Medicine · Stats · Settings |
+
+
 | Item | Effect | Refused when |
 |---|---|---|
 | **Feed** | Food +40; eating sound, sometimes a burp (30 %). Over-feeding (food > 90) costs 3 health | egg, asleep |
