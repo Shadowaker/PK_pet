@@ -7,14 +7,13 @@
 /* Light sleep while the screen is off. The whole chip pauses (CPU, FreeRTOS ticks, peripherals
  * clocks); RAM, PSRAM and the esp_timer clock are kept, so time-based logic just sees time jump.
  * Wakes on the timer, a button (the button component's power-save wake pins), and optionally a
- * touch (CST816 INT, low) or motion (QMI8658 INT1 in wake-on-motion mode, high).
+ * touch (CST816 INT, low).
  * Call from one task only (the pet task). */
 
 typedef enum {
     POWER_WAKE_NONE,      /* did not sleep (a wake line was already active, or sleep failed) */
     POWER_WAKE_TIMER,
     POWER_WAKE_TOUCH,
-    POWER_WAKE_MOTION,
     POWER_WAKE_BUTTON,
 } power_wake_t;
 
@@ -27,7 +26,6 @@ typedef enum {
     POWER_BLOCK_SAVE,           /* a save is pending */
     POWER_BLOCK_USB,            /* PC on USB */
     POWER_BLOCK_LINE_TOUCH,     /* wake line already active: touch INT low */
-    POWER_BLOCK_LINE_MOTION,    /* IMU INT1 high */
     POWER_BLOCK_LINE_BUTTON,
     POWER_BLOCK_COUNT,
 } power_block_t;
@@ -38,9 +36,8 @@ void power_sleep_note_blocked(power_block_t why);
  * touch reset, amplifier, I2C, I2S out) as they are during sleep instead of floating. */
 esp_err_t power_sleep_init(void);
 
-/* Sleep for up to max_ms. wake_on_use: touch and motion wake it too (needs the IMU in
- * wake-on-motion mode, see board_imu_wom_enable). Returns why it woke. */
-power_wake_t power_sleep_light(uint32_t max_ms, bool wake_on_use);
+/* Sleep for up to max_ms. wake_on_touch: a touch wakes it too. Returns why it woke. */
+power_wake_t power_sleep_light(uint32_t max_ms, bool wake_on_touch);
 
 /* A PC is talking to the USB port (start-of-frame packets seen). Light sleep would drop the
  * USB serial port on the ESP32-S3, so callers stay awake then. A plain USB charger: false. */

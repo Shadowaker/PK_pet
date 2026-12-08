@@ -1,5 +1,7 @@
 #pragma once
 
+#include <stdbool.h>
+
 #include <stddef.h>
 #include <stdint.h>
 #include "esp_err.h"
@@ -17,5 +19,11 @@ esp_err_t board_audio_set_volume(int percent);
 esp_err_t board_audio_set_mic_gain(float db);
 
 /* Blocking write/read of 16-bit mono PCM. len is in bytes. */
+/* Power: board_audio_init leaves speaker and mic on. Off = codec suspended (ES8311 also mutes
+ * and switches the NS4150B amp off via its PA pin), I2S direction stopped. On again restores
+ * the same format; set the volume again after the speaker comes back. */
+esp_err_t board_audio_speaker_power(bool on);
+esp_err_t board_audio_mic_power(bool on);
+
 esp_err_t board_audio_write(const int16_t *pcm, size_t len);
 esp_err_t board_audio_read(int16_t *pcm, size_t len);

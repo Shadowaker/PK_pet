@@ -10,8 +10,8 @@
 
 static const char *TAG = "input_motion";
 
-/* Wake-on-motion threshold. Only a first filter: after a motion wake the gyro decides
- * (MOTION_MOVED) whether the board was really picked up. */
+/* Low power uses the IMU's wake-on-motion mode (low-power accel, gyro off). Its interrupt is not
+ * a wake source any more (picking up doesn't light the screen): the threshold doesn't matter. */
 #define WOM_THRESHOLD_MG 100
 
 static motion_cal_t s_cal;

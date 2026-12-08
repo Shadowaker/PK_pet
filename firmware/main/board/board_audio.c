@@ -15,6 +15,17 @@ static const char *TAG = "board_audio";
 
 static esp_codec_dev_handle_t s_out;
 static esp_codec_dev_handle_t s_in;
+static bool s_out_on, s_in_on;
+
+/* Formats used by open (init and power on) */
+static const esp_codec_dev_sample_info_t k_fs_out = {
+    .bits_per_sample = 16, .channel = 1, .channel_mask = 0, .sample_rate = BOARD_AUDIO_SAMPLE_RATE,
+};
+/* Input: 4 TDM channels, keep channel 0 only (bsp_codec.c:244-250) */
+static const esp_codec_dev_sample_info_t k_fs_in = {
+    .bits_per_sample = 16, .channel = 4, .channel_mask = ESP_CODEC_DEV_MAKE_CHANNEL_MASK(0),
+    .sample_rate = BOARD_AUDIO_SAMPLE_RATE,
+};
 
 /* I2S0 full duplex: TX in standard mode to ES8311, RX in TDM (4 slots) from ES7210.
  * Copied from Waveshare 01_factory/components/esp_bsp/bsp_codec.c:48-112. */
@@ -159,29 +170,52 @@ esp_err_t board_audio_init(void)
         return ESP_FAIL;
     }
 
-    esp_codec_dev_sample_info_t fs = {
-        .bits_per_sample = 16,
-        .channel = 1,
-        .channel_mask = 0,
-        .sample_rate = BOARD_AUDIO_SAMPLE_RATE,
-        .mclk_multiple = 0,
-    };
-    if (esp_codec_dev_open(s_out, &fs) != ESP_CODEC_DEV_OK) {
+    if (board_audio_speaker_power(true) != ESP_OK) {
         ESP_LOGE(TAG, "open speaker failed");
         return ESP_FAIL;
     }
     esp_codec_dev_set_out_vol(s_out, 0);
-
-    /* Input: 4 TDM channels, keep channel 0 only (bsp_codec.c:244-250) */
-    fs.channel = 4;
-    fs.channel_mask = ESP_CODEC_DEV_MAKE_CHANNEL_MASK(0);
-    if (esp_codec_dev_open(s_in, &fs) != ESP_CODEC_DEV_OK) {
+    if (board_audio_mic_power(true) != ESP_OK) {
         ESP_LOGE(TAG, "open mic failed");
         return ESP_FAIL;
     }
-    esp_codec_dev_set_in_channel_gain(s_in, ESP_CODEC_DEV_MAKE_CHANNEL_MASK(0), MIC_GAIN_DEFAULT_DB);
 
     ESP_LOGI(TAG, "ES8311 + ES7210 ready, %d Hz, PA on GPIO%d", BOARD_AUDIO_SAMPLE_RATE, BOARD_AUDIO_PA_EN);
+    return ESP_OK;
+}
+
+esp_err_t board_audio_speaker_power(bool on)
+{
+    if (s_out == NULL || on == s_out_on) {
+        return s_out == NULL ? ESP_ERR_INVALID_STATE : ESP_OK;
+    }
+    esp_codec_dev_sample_info_t fs = k_fs_out;
+    const int r = on ? esp_codec_dev_open(s_out, &fs) : esp_codec_dev_close(s_out);
+    if (r != ESP_CODEC_DEV_OK) {
+        ESP_LOGE(TAG, "speaker %s failed (%d)", on ? "on" : "off", r);
+        return ESP_FAIL;
+    }
+    s_out_on = on;
+    ESP_LOGD(TAG, "speaker %s", on ? "on" : "off");
+    return ESP_OK;
+}
+
+esp_err_t board_audio_mic_power(bool on)
+{
+    if (s_in == NULL || on == s_in_on) {
+        return s_in == NULL ? ESP_ERR_INVALID_STATE : ESP_OK;
+    }
+    esp_codec_dev_sample_info_t fs = k_fs_in;
+    const int r = on ? esp_codec_dev_open(s_in, &fs) : esp_codec_dev_close(s_in);
+    if (r != ESP_CODEC_DEV_OK) {
+        ESP_LOGE(TAG, "mic %s failed (%d)", on ? "on" : "off", r);
+        return ESP_FAIL;
+    }
+    if (on) {
+        esp_codec_dev_set_in_channel_gain(s_in, ESP_CODEC_DEV_MAKE_CHANNEL_MASK(0), MIC_GAIN_DEFAULT_DB);
+    }
+    s_in_on = on;
+    ESP_LOGI(TAG, "mic %s", on ? "on" : "off");
     return ESP_OK;
 }
 

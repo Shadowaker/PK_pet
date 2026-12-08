@@ -84,7 +84,8 @@ static void on_gesture(gesture_t g)
 }
 
 /* Motion events (motion task) -> pet events. Ignored during a game, and with the screen off
- * (board in a pocket) except lying flat: Mochi may doze off on the table with the screen dark. */
+ * (board in a pocket) except lying flat: Mochi may doze off on the table with the screen dark.
+ * Picking the board up does not turn the screen on (owner, 2026-12-08): tap or a button does. */
 static void on_motion(motion_event_t e)
 {
     if (game_service_is_running()) {
@@ -94,11 +95,11 @@ static void on_motion(motion_event_t e)
         pet_service_post(PET_EV_LYING_FLAT);
         return;
     }
-    if (e == MOTION_MOVED) {
-        pet_service_post(PET_EV_ACTIVITY);       /* keeps the screen awake / wakes it */
+    if (!power_screen_is_on()) {
         return;
     }
-    if (!power_screen_is_on()) {
+    if (e == MOTION_MOVED) {
+        pet_service_post(PET_EV_ACTIVITY);       /* held in the hand: don't dim */
         return;
     }
     switch (e) {

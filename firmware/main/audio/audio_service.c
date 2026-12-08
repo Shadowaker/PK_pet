@@ -14,12 +14,14 @@ static const char *TAG = "audio";
 
 #define QUEUE_LEN      6
 #define DEFAULT_VOLUME 60
+#define IDLE_OFF_MS    2000  /* speaker (codec + amp) off after this long without sounds */
 #define DMA_TAIL_MS    100   /* I2S DMA holds 6 x 240 frames = 90 ms at 16 kHz (board_audio.c) */
 
 static QueueHandle_t s_queue;
 static volatile int s_volume = DEFAULT_VOLUME;
 static volatile bool s_alerts_only;
 static volatile bool s_playing;
+static volatile bool s_speaker_on;
 
 static void load_volume(void)
 {
@@ -39,10 +41,15 @@ static void audio_task(void *arg)
     for (;;) {
         sfx_id_t id;
         /* Peek first so audio_is_busy() never sees "queue empty, not playing" in between. */
-        if (xQueuePeek(s_queue, &id, portMAX_DELAY) != pdTRUE) {
+        if (xQueuePeek(s_queue, &id, s_speaker_on ? pdMS_TO_TICKS(IDLE_OFF_MS) : portMAX_DELAY) != pdTRUE) {
+            board_audio_speaker_power(false);   /* quiet for a while: codec + amp off */
+            s_speaker_on = false;
             continue;
         }
         s_playing = true;
+        if (!s_speaker_on) {
+            s_speaker_on = board_audio_speaker_power(true) == ESP_OK;
+        }
         (void)xQueueReceive(s_queue, &id, 0);
         const size_t n = sfx_length(id);
         /* Up to 2 s of 16 kHz audio (64 kB): PSRAM is fine, the I2S driver copies it into DMA buffers. */
@@ -72,6 +79,10 @@ esp_err_t audio_service_start(void)
     if (s_queue == NULL) {
         return ESP_ERR_NO_MEM;
     }
+    /* board_audio_init left both on: the speaker goes off after IDLE_OFF_MS, the mic now
+     * (nothing records until voice, Phase 7; the hardware test doesn't start this service). */
+    s_speaker_on = true;
+    board_audio_mic_power(false);
     ESP_LOGI(TAG, "ready, volume %d%%", s_volume);
     /* Core 1: audio and network (PLAN.md architecture rules) */
     return xTaskCreatePinnedToCore(audio_task, "audio", 4096, NULL, 5, NULL, 1) == pdPASS ? ESP_OK
@@ -93,7 +104,9 @@ void audio_play(sfx_id_t id)
 
 bool audio_is_busy(void)
 {
-    return s_playing || (s_queue != NULL && uxQueueMessagesWaiting(s_queue) > 0);
+    /* The speaker-off countdown runs on FreeRTOS ticks, which stop in light sleep: stay awake
+     * until the speaker is off, or it would stay powered through the sleep. */
+    return s_playing || s_speaker_on || (s_queue != NULL && uxQueueMessagesWaiting(s_queue) > 0);
 }
 
 void audio_set_alerts_only(bool alerts_only)

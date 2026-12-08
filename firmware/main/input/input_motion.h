@@ -13,9 +13,9 @@ esp_err_t input_motion_start(input_motion_cb_t cb);
 /* True once motion runs (a calibration was found). */
 bool input_motion_available(void);
 
-/* Low power (screen off, board about to sleep): the IMU goes into wake-on-motion (accel only,
- * INT1 on motion) and the 50 Hz sampling stops. Off: normal sampling again (~100 ms to settle).
- * Works without a calibration too (the IMU still wakes the board). Pet task only. */
+/* Low power (screen off, board about to sleep): the IMU goes into its wake-on-motion mode
+ * (low-power accel only, gyro off) and the 50 Hz sampling stops. Off: normal sampling again (~100 ms to settle).
+ * Works without a calibration too (the IMU then just saves power). Pet task only. */
 esp_err_t input_motion_set_low_power(bool on);
 bool input_motion_low_power(void);
 

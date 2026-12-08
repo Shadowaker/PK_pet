@@ -51,7 +51,6 @@ static const char *TAG = "pet";
 #define OFF_AFTER_MS     120000          /* ... and this long: Mochi dozes off, screen off */
 #define SLEEP_MAX_MS     30000           /* screen off: light sleep, waking this often for pet time */
 #define WAKE_AWAKE_MS    1000            /* after a touch/button wake: stay up for the click etc. */
-#define MOTION_CHECK_MS  2000            /* after a motion wake: gyro on, was it picked up? */
 #define SLEEP_RETRY_MS   200             /* a wake line was already active: try again after this */
 #define BATT_EVERY_MS    30000
 #define BATT_ICON_BELOW  20              /* battery icon on the face at/below this % (or charging) */
@@ -84,7 +83,7 @@ static bool s_caught_up;                 /* catch-up done (at boot or at the fir
 static int64_t s_activity_us;            /* last time the owner did something */
 static uint32_t s_touch_irqs;            /* touch interrupt count last seen */
 static bool s_dimmed;
-static bool s_auto_off;                  /* screen went off by itself: a tap or movement wakes it */
+static bool s_auto_off;                  /* screen went off by itself: a tap wakes it */
 static int64_t s_awake_until_us;         /* screen off: no light sleep before this */
 static bool s_touch_woke;                /* light sleep ended by a touch (its interrupt was masked) */
 #if !CONFIG_PET_SLEEP_ON_USB
@@ -891,7 +890,7 @@ static void battery_tick(int64_t now_us)
 }
 
 /* Screen off and nothing going on: light sleep until the timer, a button, or (screen off by
- * itself) a touch or movement. Returns true if it slept. */
+ * itself) a touch. Returns true if it slept. */
 static bool maybe_sleep(void)
 {
     if (power_screen_is_on()) {
@@ -925,8 +924,9 @@ static bool maybe_sleep(void)
     }
     s_usb_noted = false;
 #endif
+    /* IMU to low-power accel only (its sample on each timer wake keeps "lying flat" working) */
     if (!input_motion_low_power() && input_motion_set_low_power(true) != ESP_OK) {
-        ESP_LOGW(TAG, "IMU wake-on-motion failed: sleeping without motion wake");
+        ESP_LOGW(TAG, "IMU low power failed");
     }
     const bool on_use = s_auto_off;   /* a PWR-off only ends with a button */
     const power_wake_t w = power_sleep_light(SLEEP_MAX_MS, on_use);
@@ -955,12 +955,6 @@ static bool maybe_sleep(void)
         break;
     case POWER_WAKE_BUTTON:
         s_awake_until_us = after_us + (int64_t)WAKE_AWAKE_MS * 1000;
-        break;
-    case POWER_WAKE_MOTION:
-        /* Gyro on for a moment: motion_feed reports MOTION_MOVED if it was really picked up. */
-        ESP_LOGI(TAG, "motion wake: checking");
-        input_motion_set_low_power(false);
-        s_awake_until_us = esp_timer_get_time() + (int64_t)MOTION_CHECK_MS * 1000;
         break;
     }
     return true;
