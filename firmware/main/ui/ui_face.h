@@ -35,6 +35,17 @@ void ui_face_seed(uint32_t seed);
  * animations are time-based, so they keep their speed and just get fewer frames. */
 void ui_face_set_slow(bool slow);
 
+/* Care hints around Mochi: 0..3 poops in the bottom corners, and up to 3 tags at the top-left
+ * for low needs (most urgent first, in this order). Hidden while an egg (pass 0, 0). */
+typedef enum {
+    UI_NEED_SICK   = 1 << 0,
+    UI_NEED_HUNGRY = 1 << 1,
+    UI_NEED_TIRED  = 1 << 2,
+    UI_NEED_DIRTY  = 1 << 3,
+    UI_NEED_BORED  = 1 << 4,
+} ui_need_t;
+void ui_face_set_care(int poops, unsigned needs);
+
 /* Build the face on `parent` (normally the active screen, 240x240) in NEUTRAL and start the
  * idle animations (blinks, looking around, breathing). */
 void ui_face_create(lv_obj_t *parent);

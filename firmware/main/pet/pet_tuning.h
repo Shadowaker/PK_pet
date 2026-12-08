@@ -55,6 +55,9 @@
 #define PET_GAME_HAPPY_MAX          40.0f   /* ... up to this much */
 #define PET_GAME_ENERGY             8.0f
 #define PET_GAME_HUNGER             6.0f
+#define PET_MEDICINE_HEALTH         30.0f   /* one dose: sick (<30) -> fine */
+#define PET_MEDICINE_BELOW          80.0f   /* refused when health is at/above this: not ill */
+#define PET_MEDICINE_FUN            5.0f    /* it tastes bad */
 #define PET_WOKEN_TIRED_ENERGY      30.0f   /* woken up below this energy -> grumpy */
 #define PET_WOKEN_TIRED_HAPPY       10.0f
 

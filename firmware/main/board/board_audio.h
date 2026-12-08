@@ -10,7 +10,9 @@
  * Format both ways: 16 kHz, 16-bit signed, mono. Needs board_i2c_init() first. */
 #define BOARD_AUDIO_SAMPLE_RATE 16000
 
-esp_err_t board_audio_init(void);
+/* with_mic: also set up the microphone path (I2S RX + ES7210); only the hardware test records
+ * for now. Without it the ES7210 is put into standby and board_audio_read() fails. */
+esp_err_t board_audio_init(bool with_mic);
 
 /* Speaker volume 0..100. 0 also keeps the amplifier quiet. */
 esp_err_t board_audio_set_volume(int percent);
@@ -19,7 +21,7 @@ esp_err_t board_audio_set_volume(int percent);
 esp_err_t board_audio_set_mic_gain(float db);
 
 /* Blocking write/read of 16-bit mono PCM. len is in bytes. */
-/* Power: board_audio_init leaves speaker and mic on. Off = codec suspended (ES8311 also mutes
+/* Power: board_audio_init leaves the speaker on and the mic off. Off = codec suspended (ES8311 also mutes
  * and switches the NS4150B amp off via its PA pin), I2S direction stopped. On again restores
  * the same format; set the volume again after the speaker comes back. */
 esp_err_t board_audio_speaker_power(bool on);

@@ -18,9 +18,6 @@
 #define MOTION_ROCK_MAX_DPS   150.0f
 #define MOTION_ROCK_TURNS     5       /* direction reversals within the window */
 #define MOTION_ROCK_WIN_MS    4000
-#define MOTION_STILL_DPS      3.0f
-#define MOTION_STILL_G        0.05f
-#define MOTION_BORED_MS       (10u * 60u * 1000u)
 #define MOTION_FLAT_G         0.8f    /* screen facing up: accel Z above this ... */
 #define MOTION_FLAT_RESET_G   0.6f    /* ... until it drops below this (hysteresis) */
 #define MOTION_FLAT_MS        (3u * 60u * 1000u)
@@ -33,9 +30,8 @@ typedef enum {
     MOTION_UPSIDE_DOWN,
     MOTION_RIGHT_SIDE_UP,
     MOTION_ROCKING,
-    MOTION_BORED,
     MOTION_LYING_FLAT,      /* screen up, without a break, for MOTION_FLAT_MS (once per period) */
-    MOTION_MOVED,           /* picked up or carried (for waking the screen; lowest priority) */
+    MOTION_MOVED,           /* held or carried: keeps the screen from dimming (lowest priority) */
 } motion_event_t;
 
 typedef struct {
@@ -49,12 +45,9 @@ typedef struct {
     uint32_t turn_ms[MOTION_ROCK_TURNS];
     int turn_i;
     uint32_t last_rock_ms;
-    uint32_t still_since_ms;
-    bool bored_sent;
     uint32_t flat_since_ms;         /* 0 = not lying flat */
     bool flat_sent;
     uint32_t last_moved_ms;
-    bool started;
 } motion_det_t;
 
 void motion_init(motion_det_t *m);

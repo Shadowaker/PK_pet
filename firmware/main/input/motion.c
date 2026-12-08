@@ -20,21 +20,8 @@ static bool all_within(const uint32_t *ts, int n, uint32_t now, uint32_t win)
 
 motion_event_t motion_feed(motion_det_t *m, const float acc[3], const float gyro[3], uint32_t t_ms)
 {
-    if (!m->started) {
-        m->started = true;
-        m->still_since_ms = t_ms;
-    }
     const float amag = sqrtf(acc[0] * acc[0] + acc[1] * acc[1] + acc[2] * acc[2]);
     const float gmag = sqrtf(gyro[0] * gyro[0] + gyro[1] * gyro[1] + gyro[2] * gyro[2]);
-
-    /* --- still -> bored (once per still period) */
-    if (gmag > MOTION_STILL_DPS || fabsf(amag - 1.0f) > MOTION_STILL_G) {
-        m->still_since_ms = t_ms;
-        m->bored_sent = false;
-    } else if (!m->bored_sent && t_ms - m->still_since_ms >= MOTION_BORED_MS) {
-        m->bored_sent = true;
-        return MOTION_BORED;
-    }
 
     /* --- lying flat, screen up (once per flat period) */
     if (acc[2] > MOTION_FLAT_G) {
@@ -118,7 +105,7 @@ motion_event_t motion_feed(motion_det_t *m, const float acc[3], const float gyro
 
 const char *motion_event_name(motion_event_t e)
 {
-    static const char *const names[] = { "none", "shake", "upside-down", "right-side-up", "rocking", "bored",
+    static const char *const names[] = { "none", "shake", "upside-down", "right-side-up", "rocking",
                                          "lying-flat", "moved" };
     return (unsigned)e < sizeof(names) / sizeof(names[0]) ? names[e] : "?";
 }

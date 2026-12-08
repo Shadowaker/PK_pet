@@ -18,7 +18,8 @@ int board_imu_int_level(void);
 
 /* Wake on Motion (QMI8658C datasheet Rev 0.6, section 9): gyro off, accelerometer in its
  * low-power 21 Hz mode, and INT1 (GPIO6) toggles on every motion above threshold_mg.
- * After enabling, INT1 is low: wake the host on a HIGH level. board_imu_read() still works
+ * After enabling, INT1 is low (it would wake a host on HIGH; the pet only uses this mode as the
+ * low-power accelerometer, owner 2026-12-08). board_imu_read() still works
  * (accel only, gyro reads 0). Not thread-safe against board_imu_read(): the caller serialises. */
 esp_err_t board_imu_wom_enable(uint8_t threshold_mg);
 /* Back to the normal configuration (8 g, 512 dps, 125 Hz, both sensors on). */

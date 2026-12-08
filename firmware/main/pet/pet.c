@@ -257,6 +257,16 @@ bool pet_stroke(pet_state_t *p)
     return true;
 }
 
+bool pet_medicine(pet_state_t *p)
+{
+    if (!awake_and_hatched(p) || p->health >= PET_MEDICINE_BELOW) {
+        return false;
+    }
+    p->health = clamp100(p->health + PET_MEDICINE_HEALTH);
+    p->happiness = clamp100(p->happiness - PET_MEDICINE_FUN);
+    return true;
+}
+
 bool pet_play_game_allowed(const pet_state_t *p)
 {
     return awake_and_hatched(p) && p->energy >= PET_PLAY_MIN_ENERGY;

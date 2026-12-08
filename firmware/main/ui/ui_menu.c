@@ -1,7 +1,7 @@
 #include "ui_menu.h"
 
-#define PANEL_H     218
-#define ROW_H       29
+#define PANEL_H     230
+#define ROW_H       26
 #define SLIDE_MS    180
 #define PANEL_BG    0x23263A
 #define TEXT        0xF2F2F7
@@ -19,6 +19,7 @@ static const struct {
     [UI_MENU_PLAY]  = { "Play",  0xFF6B9A },
     [UI_MENU_GAME]  = { "Game",  0xFFD166 },
     [UI_MENU_CLEAN] = { "Clean", 0x5CC8FF },
+    [UI_MENU_MEDICINE] = { "Medicine", 0xFF6B6B },
     [UI_MENU_SLEEP] = { "Sleep", 0xA78BFA },
     [UI_MENU_STATS] = { "Stats", 0x7FD8BE },
     [UI_MENU_SETTINGS] = { "Settings", 0xA0A4BC },

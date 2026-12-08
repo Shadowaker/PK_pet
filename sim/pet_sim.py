@@ -157,6 +157,13 @@ class Pet:
         self.hunger = clamp100(f32(self.hunger - T["GAME_HUNGER"]))
         return True
 
+    def medicine(self):
+        if not self._ok() or self.health >= T["MEDICINE_BELOW"]:
+            return False
+        self.health = clamp100(f32(self.health + T["MEDICINE_HEALTH"]))
+        self.happiness = clamp100(f32(self.happiness - T["MEDICINE_FUN"]))
+        return True
+
     def clean(self):
         if self.stage == 0:
             return False

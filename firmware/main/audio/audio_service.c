@@ -88,10 +88,9 @@ esp_err_t audio_service_start(void)
     if (s_queue == NULL) {
         return ESP_ERR_NO_MEM;
     }
-    /* board_audio_init left both on: the speaker goes off after IDLE_OFF_MS, the mic now
-     * (nothing records until voice, Phase 7; the hardware test doesn't start this service). */
+    /* board_audio_init left the speaker on: it goes off after IDLE_OFF_MS. The mic stays off
+     * (nothing records until voice, Phase 7). */
     s_speaker_on = true;
-    board_audio_mic_power(false);
     ESP_LOGI(TAG, "ready, volume %d%%", s_volume);
     /* Core 1: audio and network (PLAN.md architecture rules) */
     return xTaskCreatePinnedToCore(audio_task, "audio", 4096, NULL, 5, NULL, 1) == pdPASS ? ESP_OK

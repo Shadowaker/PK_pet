@@ -90,17 +90,6 @@ static void test_one_slow_turn_is_not_rocking(void)
     TEST_ASSERT_EQUAL(0, seen[MOTION_ROCKING]);
 }
 
-static void test_bored_after_long_stillness_once(void)
-{
-    rest_upright(MOTION_BORED_MS + 2000);
-    TEST_ASSERT_EQUAL(1, seen[MOTION_BORED]);
-    rest_upright(5000);
-    TEST_ASSERT_EQUAL(1, seen[MOTION_BORED]);
-    feed(0.0f, -1.0f, 0.0f, 50.0f, 0, 0);               /* picked up */
-    rest_upright(MOTION_BORED_MS + 2000);
-    TEST_ASSERT_EQUAL(2, seen[MOTION_BORED]);
-}
-
 /* Lying flat, screen up: "up" = +Z */
 static void rest_flat(uint32_t ms)
 {
@@ -157,7 +146,6 @@ int main(void)
     RUN_TEST(test_brief_flip_is_ignored);
     RUN_TEST(test_rocking);
     RUN_TEST(test_one_slow_turn_is_not_rocking);
-    RUN_TEST(test_bored_after_long_stillness_once);
     RUN_TEST(test_lying_flat_once_after_three_minutes);
     RUN_TEST(test_picking_it_up_restarts_the_flat_count);
     RUN_TEST(test_tilted_on_a_stand_is_not_flat);

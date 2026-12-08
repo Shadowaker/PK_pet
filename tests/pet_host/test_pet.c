@@ -201,6 +201,23 @@ static void test_feed_and_overfeed(void)
     TEST_ASSERT_FLOAT_WITHIN(0.01f, 100.0f - PET_OVERFEED_HEALTH, p.health);
 }
 
+static void test_medicine_heals_only_when_ill(void)
+{
+    hatch();
+    p.health = 20.0f;
+    p.happiness = 50.0f;
+    TEST_ASSERT_TRUE(pet_medicine(&p));
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 20.0f + PET_MEDICINE_HEALTH, p.health);
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 50.0f - PET_MEDICINE_FUN, p.happiness);
+    TEST_ASSERT_NOT_EQUAL(PET_MOOD_SICK, pet_mood(&p, PET_MINUTE_UNKNOWN));
+    p.health = PET_MEDICINE_BELOW;
+    TEST_ASSERT_FALSE(pet_medicine(&p));      /* not ill: nothing changes */
+    TEST_ASSERT_EQUAL_FLOAT(PET_MEDICINE_BELOW, p.health);
+    p.health = 20.0f;
+    p.is_asleep = true;
+    TEST_ASSERT_FALSE(pet_medicine(&p));
+}
+
 static void test_play_costs_energy_and_needs_some(void)
 {
     hatch();
@@ -305,6 +322,7 @@ int main(void)
     RUN_TEST(test_actions_refused_when_asleep_or_egg);
     RUN_TEST(test_feed_and_overfeed);
     RUN_TEST(test_play_costs_energy_and_needs_some);
+    RUN_TEST(test_medicine_heals_only_when_ill);
     RUN_TEST(test_game_score_gives_capped_fun);
     RUN_TEST(test_woken_while_tired_is_grumpy);
     RUN_TEST(test_catch_up_needs_a_known_clock);

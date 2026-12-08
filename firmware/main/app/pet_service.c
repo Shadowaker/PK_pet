@@ -65,6 +65,8 @@ static const char *TAG = "pet";
 #define BATT_OFF_READS   3
 #define BYE_MS           3000
 #define TOAST_MS         2000
+#define BORED_AFTER_MS   (2 * 60 * 60 * 1000)  /* no attention this long: bored when you come back */
+#define BORED_SHOW_MS    4000
 #define POKE_WINDOW_MS   6000            /* this many pokes within the window annoys it */
 #define POKE_ANNOYED     5
 #define NVS_NAMESPACE    "pet"
@@ -108,6 +110,9 @@ static int s_batt_empty_reads;
 static int64_t s_last_batt_us, s_last_batt_nag_us;
 static int64_t s_last_call_us;
 static pet_mood_t s_last_call_mood = (pet_mood_t)-1;
+static int64_t s_attention_us;           /* last time the owner played with / cared for Mochi */
+static int s_shown_poops = -1;
+static unsigned s_shown_needs;
 static int64_t s_pokes_us[POKE_ANNOYED];   /* times of the last pokes (ring) */
 static int s_poke_i;
 
@@ -357,6 +362,9 @@ static const char *refusal(pet_event_t ev)
     if (ev == PET_EV_PLAY) {
         return "Too tired to play";
     }
+    if (ev == PET_EV_MEDICINE) {
+        return "I'm not sick!";
+    }
     return "Not now";
 }
 
@@ -366,6 +374,7 @@ static void poke(void)
         return; /* a tap on the egg or a sleeper does nothing */
     }
     const int64_t now = esp_timer_get_time();
+    s_attention_us = now;
     s_pokes_us[s_poke_i] = now;
     s_poke_i = (s_poke_i + 1) % POKE_ANNOYED;
     int recent = 0;
@@ -420,13 +429,19 @@ static void do_action(pet_event_t ev)
         ok = pet_stroke(&s_pet);
         yes = UI_EXPR_LOVE;
         break;
+    case PET_EV_MEDICINE:
+        ok = pet_medicine(&s_pet);
+        yes = UI_EXPR_SURPRISED;   /* yuck */
+        break;
     default:
         return;
     }
-    static const char *const names[] = { "feed", "play", "clean", "sleep/wake" };
-    ESP_LOGI(TAG, "%s: %s", (unsigned)ev < 4 ? names[ev] : "stroke", ok ? "ok" : "refused");
+    const char *name = ev == PET_EV_FEED ? "feed" : ev == PET_EV_PLAY ? "play" : ev == PET_EV_CLEAN ? "clean"
+                     : ev == PET_EV_SLEEP_TOGGLE ? "sleep/wake" : ev == PET_EV_MEDICINE ? "medicine" : "stroke";
+    ESP_LOGI(TAG, "%s: %s", name, ok ? "ok" : "refused");
     if (ok) {
         mark_dirty();
+        s_attention_us = esp_timer_get_time();
         switch (ev) {
         case PET_EV_FEED:
             audio_play(SFX_EAT);
@@ -437,6 +452,10 @@ static void do_action(pet_event_t ev)
         case PET_EV_PLAY:         audio_play(SFX_GIGGLE); break;
         case PET_EV_CLEAN:        audio_play(SFX_HAPPY); break;
         case PET_EV_SLEEP_TOGGLE: audio_play(s_pet.is_asleep ? SFX_YAWN : SFX_CHIRP); break;
+        case PET_EV_MEDICINE:
+            audio_play(SFX_SURPRISED);
+            toast("Yuck! ...but better");
+            break;
         default:                  audio_play(SFX_CHIRP); break;   /* stroke */
         }
         if (ev == PET_EV_SLEEP_TOGGLE) {
@@ -451,6 +470,18 @@ static void do_action(pet_event_t ev)
         audio_play(SFX_ANGRY);
         toast(refusal(ev));
     }
+}
+
+/* Nobody played with or cared for Mochi for BORED_AFTER_MS while it was daytime: it tells you
+ * when you come back (screen on). Counts once: the attention clock restarts. */
+static bool bored_now(void)
+{
+    const int64_t now = esp_timer_get_time();
+    if (pet_is_night(minute_of_day()) || now - s_attention_us < (int64_t)BORED_AFTER_MS * 1000) {
+        return false;
+    }
+    s_attention_us = now;
+    return true;
 }
 
 /* PWR: Mochi dozes off, then the screen goes dark; or the screen lights up and Mochi opens its
@@ -486,7 +517,13 @@ static void screen_button(void)
         s_next_blend_ms = WAKE_OPEN_MS;      /* eyes open slowly into the mood */
         show_mood_if_changed();
         if (s_pet.stage != PET_STAGE_EGG && !s_pet.is_asleep) {
-            audio_play(SFX_CHIRP);
+            if (bored_now()) {
+                react_for(UI_EXPR_SAD, BORED_SHOW_MS);   /* after the eyes opened */
+                toast("I'm bored... play with me?");
+                audio_play(SFX_WHINE);
+            } else {
+                audio_play(SFX_CHIRP);
+            }
         }
         input_motion_set_low_power(false);   /* full-rate motion again (~100 ms) */
     }
@@ -663,6 +700,7 @@ static void game_over(int score)
 {
     if (pet_play_game(&s_pet, score)) {
         ESP_LOGI(TAG, "game: score %d", score);
+        s_attention_us = esp_timer_get_time();
         mark_dirty();
         react_for(score >= 6 ? UI_EXPR_LOVE : UI_EXPR_HAPPY, 3000);
         audio_play(SFX_HAPPY);
@@ -675,14 +713,14 @@ static void game_over(int score)
 static void handle(pet_event_t ev, int arg)
 {
     ESP_LOGD(TAG, "event %d (arg %d)", (int)ev, arg);
-    if (ev != PET_EV_NET_STATE && ev != PET_EV_TIME_SYNCED && ev != PET_EV_GAME_OVER && ev != PET_EV_BORED &&
+    if (ev != PET_EV_NET_STATE && ev != PET_EV_TIME_SYNCED && ev != PET_EV_GAME_OVER &&
         ev != PET_EV_LYING_FLAT && ev != PET_EV_BTN_PWR) {
         activity();               /* the owner did something */
     }
     switch (ev) {
     case PET_EV_ACTIVITY:
         if (!power_screen_is_on() && s_auto_off) {
-            screen_button();      /* picked up / button while off by itself: wake */
+            screen_button();      /* button while off by itself: wake */
         }
         break;
     case PET_EV_BTN_PWR:
@@ -698,6 +736,7 @@ static void handle(pet_event_t ev, int arg)
     case PET_EV_PLAY:
     case PET_EV_CLEAN:
     case PET_EV_SLEEP_TOGGLE:
+    case PET_EV_MEDICINE:
         do_action(ev);
         break;
     case PET_EV_SHOW_STATS:
@@ -793,10 +832,12 @@ static void handle(pet_event_t ev, int arg)
         } else {
             react(UI_EXPR_LOVE);
             audio_play(SFX_CHIRP);
+            s_attention_us = esp_timer_get_time();
         }
         break;
     case PET_EV_LYING_FLAT:
-        if (pet_sleep(&s_pet)) {   /* refused for an egg or if already asleep */
+        /* Only a sleepy Mochi (tired, or night) dozes off on the table (owner, 2026-12-08) */
+        if (pet_mood(&s_pet, minute_of_day()) == PET_MOOD_SLEEPY && pet_sleep(&s_pet)) {
             ESP_LOGI(TAG, "lying flat: dozed off");
             mark_dirty();
             close_overlays();
@@ -805,13 +846,6 @@ static void handle(pet_event_t ev, int arg)
             s_reaction_until_us = 0;
             s_shown_mood = (pet_mood_t)-1;
             refresh_stats_if_open();
-        }
-        break;
-    case PET_EV_BORED:
-        if (s_pet.stage != PET_STAGE_EGG && !s_pet.is_asleep) {
-            react_for(UI_EXPR_SAD, 4000);
-            toast("I'm bored...");
-            audio_play(SFX_WHINE);
         }
         break;
     default:
@@ -1077,6 +1111,31 @@ static bool maybe_sleep(void)
     return true;
 }
 
+/* Poops and low-need tags around Mochi (ui_face_set_care), redrawn only on change. Tags use the
+ * mood thresholds; none for an egg or a sleeper (poops stay visible while it sleeps). */
+static void care_tick(void)
+{
+    const bool egg = s_pet.stage == PET_STAGE_EGG;
+    const int poops = egg ? 0 : s_pet.poop_count;
+    unsigned needs = 0;
+    if (!egg && !s_pet.is_asleep) {
+        needs |= s_pet.health < PET_SICK_HEALTH_BELOW ? UI_NEED_SICK : 0;
+        needs |= s_pet.hunger < PET_HUNGRY_BELOW ? UI_NEED_HUNGRY : 0;
+        needs |= s_pet.energy < PET_SLEEPY_BELOW ? UI_NEED_TIRED : 0;
+        needs |= s_pet.hygiene < PET_DIRTY_BELOW ? UI_NEED_DIRTY : 0;
+        needs |= s_pet.happiness < PET_SAD_HAPPY_BELOW ? UI_NEED_BORED : 0;
+    }
+    if (poops == s_shown_poops && needs == s_shown_needs) {
+        return;
+    }
+    if (ui_lock("care hints")) {
+        ui_face_set_care(poops, needs);
+        lvgl_port_unlock();
+        s_shown_poops = poops;
+        s_shown_needs = needs;
+    }
+}
+
 static void tick(void)
 {
     const int64_t now_us = esp_timer_get_time();
@@ -1106,6 +1165,7 @@ static void tick(void)
         lvgl_port_unlock();
     }
     sounds_of_life(now_us);
+    care_tick();
     sync_tick(now_us);
     power_tick(now_us);
     battery_tick(now_us);
@@ -1153,7 +1213,7 @@ static void on_menu(ui_menu_item_t item)
 {
     static const pet_event_t map[] = {
         [UI_MENU_FEED] = PET_EV_FEED, [UI_MENU_PLAY] = PET_EV_PLAY, [UI_MENU_GAME] = PET_EV_GAME_REQUEST,
-        [UI_MENU_CLEAN] = PET_EV_CLEAN,
+        [UI_MENU_CLEAN] = PET_EV_CLEAN, [UI_MENU_MEDICINE] = PET_EV_MEDICINE,
         [UI_MENU_SLEEP] = PET_EV_SLEEP_TOGGLE, [UI_MENU_STATS] = PET_EV_SHOW_STATS,
         [UI_MENU_SETTINGS] = PET_EV_SETTINGS,
     };
@@ -1172,6 +1232,7 @@ esp_err_t pet_service_start(void)
 {
     s_boot_us = esp_timer_get_time();
     s_activity_us = s_boot_us;
+    s_attention_us = s_boot_us;
     if (load()) {
         ESP_LOGI(TAG, "loaded %s from flash", s_pet.name);
         time_t now;

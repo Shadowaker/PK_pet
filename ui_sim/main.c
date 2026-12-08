@@ -9,6 +9,7 @@
  *   --egg P        egg hatching progress 0..1 (with --expr EGG)
  *   --menu / --stats   open the action menu / the stats panel (sample data)
  *   --page N       settings page 0..2 (with --settings)
+ *   --care P,M     P poops (0..3) and need tags M (1 sick 2 hungry 4 tired 8 dirty 16 bored)
  *   --drag X0,Y0,X1,Y1,MS   a finger drag from 300 ms on (headless only)
  *   --batt P[,c]   battery icon at P percent (",c" = charging)
  *   --settings / --setup   the settings screen / its Wi-Fi setup page (sample data)
@@ -46,6 +47,8 @@ static int s_drag[5] = { -1, 0, 0, 0, 0 };   /* x0, y0, x1, y1, ms */
 static int s_page = -1;
 static char s_toast[160];
 static float s_egg = 0.0f;
+static int s_poops;
+static unsigned s_needs;
 static bool s_menu, s_stats, s_settings, s_setup;
 static int s_batt = -1;
 static bool s_batt_chg;
@@ -103,6 +106,7 @@ static void face_start(void)
         lv_timer_create(demo_next, DEMO_STEP_MS, NULL);
     }
     ui_face_set_egg_progress(s_egg);
+    ui_face_set_care(s_poops, s_needs);
     ui_menu_create(sim_menu_cb);
     ui_stats_create(NULL);
     if (s_menu) {
@@ -270,6 +274,11 @@ int main(int argc, char **argv)
                 }
             }
             s_toast[o] = '\0';
+        } else if (strcmp(argv[i], "--care") == 0 && i + 1 < argc) {
+            if (sscanf(argv[++i], "%d,%u", &s_poops, &s_needs) != 2) {
+                fprintf(stderr, "ui_sim: --care wants POOPS,NEEDMASK (1 sick 2 hungry 4 tired 8 dirty 16 bored)\n");
+                return 2;
+            }
         } else if (strcmp(argv[i], "--egg") == 0 && i + 1 < argc) {
             s_egg = strtof(argv[++i], NULL);
         } else if (strcmp(argv[i], "--game") == 0 && i + 1 < argc) {
@@ -297,7 +306,7 @@ int main(int argc, char **argv)
         } else if (strcmp(argv[i], "--demo") == 0) {
             s_demo = true;
         } else {
-            fprintf(stderr, "usage: %s [--screenshot out.png] [--ms N] [--every N] [--expr NAME] [--demo] [--touch X,Y] [--toast TEXT] [--egg P] [--menu] [--stats] [--game MS] [--settings] [--setup] [--batt P[,c]] [--page N] [--drag X0,Y0,X1,Y1,MS]\n", argv[0]);
+            fprintf(stderr, "usage: %s [--screenshot out.png] [--ms N] [--every N] [--expr NAME] [--demo] [--touch X,Y] [--toast TEXT] [--egg P] [--menu] [--stats] [--game MS] [--settings] [--setup] [--batt P[,c]] [--page N] [--drag X0,Y0,X1,Y1,MS] [--care POOPS,MASK]\n", argv[0]);
             return 2;
         }
     }

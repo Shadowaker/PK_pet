@@ -249,14 +249,17 @@ entirely, so it was not used. The IMU also keeps its power across an ESP32 reset
 ## 6. Audio: codec and amplifier off when idle, microphone off
 
 The ES8311 (speaker DAC), the NS4150B amplifier and the ES7210 (microphone ADC) were powered
-permanently. Now (`board_audio_speaker_power()`, `board_audio_mic_power()`, using the codec
-component's own open/close):
+permanently. Now (`board/board_audio.c`, `audio/audio_service.c`):
 
 - **Speaker:** switched on before a sound, off **2 s** after the last one (`IDLE_OFF_MS`).
-  Closing mutes and suspends the ES8311, switches the amplifier off through its enable pin
-  (GPIO7) and stops the I2S output.
-- **Microphone:** switched off once the audio service starts; nothing records until voice
-  (Phase 7). The hardware test mode doesn't start the audio service, so it keeps the mic.
+  `board_audio_speaker_power()` uses the ES8311's own enable: off mutes it, switches the amplifier
+  off through its enable pin (GPIO7) and suspends the codec. Then it stops the I2S TX channel.
+  The `esp_codec_dev` stream is opened **once** at boot and never closed. Its open path disables
+  the I2S channel unconditionally, which made the I2S driver log
+  `i2s_channel_disable ... not enabled yet` at every re-open.
+- **Microphone:** in normal mode the I2S receive channel isn't created at all, and the ES7210 is
+  put into standby (inputs, ADCs and clocks powered down) right after boot. Nothing records until
+  voice (Phase 7). Only the hardware test (`board_audio_init(true)`) sets the mic up.
 - The board stays awake until the speaker is off, because the 2 s countdown runs on FreeRTOS
   ticks, which stop during light sleep.
 - `audio_is_busy()` also covers the I2S DMA tail: 6 × 240 frames = 90 ms at 16 kHz is still
@@ -415,9 +418,9 @@ To replace these with real numbers: measure the current in series with the batte
 
 ## 14. Known leftovers
 
-- `E i2s_common: i2s_channel_disable … not enabled yet` appears at boot and when the speaker
-  switches off. It is printed by the codec component and is harmless.
-- `E gpio: gpio_install_isr_service … already installed` appears at boot: the button and touch
-  drivers each try to install the shared GPIO interrupt service. Harmless.
-- Current draw is not measured (section 12).
+- `E gpio: gpio_install_isr_service … already installed` (5×) at boot: the touch driver and each
+  button each try to install the shared GPIO interrupt service, and ESP-IDF logs every call after
+  the first as an error. Harmless; it can't be avoided from our code (see section 6 for the
+  I2S errors, which were fixed).
+- Current draw is not measured, skipped by the owner (section 12).
 - The empty-battery shutdown has not fired on the board yet (section 9).

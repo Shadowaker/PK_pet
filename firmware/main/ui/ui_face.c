@@ -164,6 +164,27 @@ static struct {
 
 static void ui_face_tick(lv_timer_t *timer);
 static lv_timer_t *s_frame_timer;
+
+/* --- care hints (poops, need tags) */
+#define POOP_COLOR      0x8B5A2B
+#define POOP_DARK       0x6B4423
+#define MAX_POOPS       3
+#define MAX_NEED_TAGS   3
+static lv_obj_t *s_poop[MAX_POOPS];
+static lv_obj_t *s_need_tag[MAX_NEED_TAGS];
+/* Bottom corners, outside the round body (checked in ui_sim) */
+static const lv_point_t k_poop_pos[MAX_POOPS] = { { 6, 210 }, { 208, 210 }, { 36, 216 } };
+static const struct {
+    unsigned flag;
+    const char *text;
+    uint32_t color;                    /* the matching menu colour */
+} k_needs[] = {
+    { UI_NEED_SICK,   "Sick",   0xFF6B6B },
+    { UI_NEED_HUNGRY, "Hungry", 0xFFA94D },
+    { UI_NEED_TIRED,  "Tired",  0xA78BFA },
+    { UI_NEED_DIRTY,  "Dirty",  0x5CC8FF },
+    { UI_NEED_BORED,  "Bored",  0xFF6B9A },
+};
 static void on_touch(lv_event_t *e);
 
 void ui_face_seed(uint32_t seed)
@@ -430,6 +451,49 @@ void ui_face_set_egg_progress(float progress)
     s_face.egg_progress = progress < 0.0f ? 0.0f : (progress > 1.0f ? 1.0f : progress);
 }
 
+/* A poop: three stacked brown blobs, 26 x 22 px */
+static lv_obj_t *poop_create(lv_obj_t *parent, int x, int y)
+{
+    lv_obj_t *c = lv_obj_create(parent);
+    lv_obj_remove_style_all(c);
+    lv_obj_set_size(c, 26, 22);
+    lv_obj_set_pos(c, x, y);
+    lv_obj_set_clickable(c, false);
+    static const struct { int w, h, x, y; } blob[] = { { 26, 10, 0, 12 }, { 18, 9, 4, 6 }, { 10, 8, 8, 0 } };
+    for (int i = 0; i < 3; i++) {
+        lv_obj_t *b = lv_obj_create(c);
+        lv_obj_remove_style_all(b);
+        lv_obj_set_size(b, blob[i].w, blob[i].h);
+        lv_obj_set_pos(b, blob[i].x, blob[i].y);
+        lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_bg_color(b, lv_color_hex(i == 0 ? POOP_DARK : POOP_COLOR), 0);
+        lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
+        lv_obj_set_clickable(b, false);
+    }
+    lv_obj_set_hidden(c, true);
+    return c;
+}
+
+static void care_create(lv_obj_t *parent)
+{
+    for (int i = 0; i < MAX_POOPS; i++) {
+        s_poop[i] = poop_create(parent, k_poop_pos[i].x, k_poop_pos[i].y);
+    }
+    for (int i = 0; i < MAX_NEED_TAGS; i++) {
+        lv_obj_t *l = lv_label_create(parent);
+        lv_obj_set_style_text_font(l, &lv_font_montserrat_14, 0);
+        lv_obj_set_style_text_color(l, lv_color_hex(PET_COLOR_BACKGROUND), 0);
+        lv_obj_set_style_bg_opa(l, LV_OPA_COVER, 0);
+        lv_obj_set_style_radius(l, 8, 0);
+        lv_obj_set_style_pad_hor(l, 6, 0);
+        lv_obj_set_style_pad_ver(l, 1, 0);
+        lv_obj_set_pos(l, 4, 4 + i * 22);
+        lv_obj_set_clickable(l, false);
+        lv_obj_set_hidden(l, true);
+        s_need_tag[i] = l;
+    }
+}
+
 void ui_face_create(lv_obj_t *parent)
 {
     s_face.screen = parent;
@@ -475,6 +539,7 @@ void ui_face_create(lv_obj_t *parent)
     }
 
     egg_create(parent);
+    care_create(parent);
 
     s_face.expr = UI_EXPR_NEUTRAL;
     s_face.cur = s_face.from = s_face.to = k_expr[UI_EXPR_NEUTRAL];
@@ -490,6 +555,25 @@ void ui_face_create(lv_obj_t *parent)
     lv_obj_add_event_cb(parent, on_touch, LV_EVENT_PRESS_LOST, NULL);
     s_frame_timer = lv_timer_create(ui_face_tick, FRAME_MS, NULL);
     ui_face_tick(NULL);
+}
+
+void ui_face_set_care(int poops, unsigned needs)
+{
+    for (int i = 0; i < MAX_POOPS; i++) {
+        lv_obj_set_hidden(s_poop[i], i >= poops);
+    }
+    int t = 0;
+    for (size_t n = 0; n < sizeof(k_needs) / sizeof(k_needs[0]) && t < MAX_NEED_TAGS; n++) {
+        if (needs & k_needs[n].flag) {
+            lv_label_set_text(s_need_tag[t], k_needs[n].text);
+            lv_obj_set_style_bg_color(s_need_tag[t], lv_color_hex(k_needs[n].color), 0);
+            lv_obj_set_hidden(s_need_tag[t], false);
+            t++;
+        }
+    }
+    for (; t < MAX_NEED_TAGS; t++) {
+        lv_obj_set_hidden(s_need_tag[t], true);
+    }
 }
 
 void ui_face_set_slow(bool slow)

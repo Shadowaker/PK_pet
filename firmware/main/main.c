@@ -107,7 +107,6 @@ static void on_motion(motion_event_t e)
     case MOTION_UPSIDE_DOWN:   pet_service_post(PET_EV_UPSIDE_DOWN); break;
     case MOTION_RIGHT_SIDE_UP: pet_service_post(PET_EV_RIGHT_SIDE_UP); break;
     case MOTION_ROCKING:       pet_service_post(PET_EV_ROCKING); break;
-    case MOTION_BORED:         pet_service_post(PET_EV_BORED); break;
     default:                   break;
     }
 }
@@ -176,7 +175,7 @@ void app_main(void)
     board_i2c_scan();
     ESP_ERROR_CHECK(board_display_init());
     ESP_ERROR_CHECK(board_touch_init());
-    ESP_ERROR_CHECK(board_audio_init());
+    ESP_ERROR_CHECK(board_audio_init(hw_test));   /* the mic is only used by the hardware test */
     ESP_ERROR_CHECK(board_imu_init());
 
     if (hw_test) {

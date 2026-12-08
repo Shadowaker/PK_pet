@@ -318,6 +318,7 @@ esp_err_t hw_test_run(void)
     ESP_LOGI(TAG, "hardware test mode");
     test_display();
     test_beep();
+    ESP_ERROR_CHECK(board_audio_mic_power(true));   /* closed after board_audio_init */
 
     ESP_ERROR_CHECK(board_buttons_init(on_button, NULL));
     /* Core 1: audio and sensors; core 0 stays with the UI (PLAN.md architecture rules). */

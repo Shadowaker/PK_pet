@@ -9,6 +9,7 @@ typedef enum {
     UI_MENU_PLAY,
     UI_MENU_GAME,
     UI_MENU_CLEAN,
+    UI_MENU_MEDICINE,
     UI_MENU_SLEEP,   /* shows "Wake" when the pet is asleep */
     UI_MENU_STATS,
     UI_MENU_SETTINGS,

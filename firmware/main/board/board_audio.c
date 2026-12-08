@@ -16,8 +16,10 @@ static const char *TAG = "board_audio";
 static esp_codec_dev_handle_t s_out;
 static esp_codec_dev_handle_t s_in;
 static bool s_out_on, s_in_on;
+static i2s_chan_handle_t s_tx;
+static const audio_codec_if_t *s_out_codec;
 
-/* Formats used by open (init and power on) */
+/* Formats used by open (power on) */
 static const esp_codec_dev_sample_info_t k_fs_out = {
     .bits_per_sample = 16, .channel = 1, .channel_mask = 0, .sample_rate = BOARD_AUDIO_SAMPLE_RATE,
 };
@@ -27,8 +29,8 @@ static const esp_codec_dev_sample_info_t k_fs_in = {
     .sample_rate = BOARD_AUDIO_SAMPLE_RATE,
 };
 
-/* I2S0 full duplex: TX in standard mode to ES8311, RX in TDM (4 slots) from ES7210.
- * Copied from Waveshare 01_factory/components/esp_bsp/bsp_codec.c:48-112. */
+/* I2S0: TX in standard mode to ES8311, plus (rx != NULL) RX in TDM (4 slots) from ES7210 in
+ * full duplex. Copied from Waveshare 01_factory/components/esp_bsp/bsp_codec.c:48-112. */
 static esp_err_t i2s_init(i2s_chan_handle_t *tx, i2s_chan_handle_t *rx)
 {
     const i2s_chan_config_t chan_cfg = {
@@ -102,18 +104,24 @@ static esp_err_t i2s_init(i2s_chan_handle_t *tx, i2s_chan_handle_t *rx)
         },
     };
     ESP_ERROR_CHECK(i2s_channel_init_std_mode(*tx, &std_cfg));
-    ESP_ERROR_CHECK(i2s_channel_init_tdm_mode(*rx, &tdm_cfg));
+    if (rx != NULL) {
+        ESP_ERROR_CHECK(i2s_channel_init_tdm_mode(*rx, &tdm_cfg));
+    }
     return ESP_OK;
 }
 
-esp_err_t board_audio_init(void)
+esp_err_t board_audio_init(bool with_mic)
 {
     if (board_i2c_bus() == NULL) {
         return ESP_ERR_INVALID_STATE;
     }
     i2s_chan_handle_t tx = NULL;
     i2s_chan_handle_t rx = NULL;
-    ESP_ERROR_CHECK(i2s_init(&tx, &rx));
+    /* Without the mic there is no RX channel at all: esp_codec_dev would otherwise disable the
+     * idle RX channel each time it sets the speaker's clock ("i2s_channel_disable ... not
+     * enabled yet" in the log, harmless but noisy). */
+    ESP_ERROR_CHECK(i2s_init(&tx, with_mic ? &rx : NULL));
+    s_tx = tx;
 
     /* Codec devices, bsp_codec.c:180-252 */
     audio_codec_i2s_cfg_t i2s_cfg = {
@@ -146,6 +154,7 @@ esp_err_t board_audio_init(void)
         .hw_gain = { .pa_voltage = 5.0, .codec_dac_voltage = 3.3 },
     };
     const audio_codec_if_t *out_codec = es8311_codec_new(&es8311_cfg);
+    s_out_codec = out_codec;
 
     es7210_codec_cfg_t es7210_cfg = {
         .ctrl_if = in_ctrl,
@@ -163,36 +172,61 @@ esp_err_t board_audio_init(void)
         .data_if = data_if,
     };
     s_out = esp_codec_dev_new(&dev_cfg);
-    dev_cfg.dev_type = ESP_CODEC_DEV_TYPE_IN;
-    dev_cfg.codec_if = in_codec;
-    s_in = esp_codec_dev_new(&dev_cfg);
-    if (s_out == NULL || s_in == NULL) {
+    if (s_out == NULL) {
         return ESP_FAIL;
     }
+    if (with_mic) {
+        dev_cfg.dev_type = ESP_CODEC_DEV_TYPE_IN;
+        dev_cfg.codec_if = in_codec;
+        s_in = esp_codec_dev_new(&dev_cfg);
+        if (s_in == NULL) {
+            return ESP_FAIL;
+        }
+    } else {
+        /* es7210_codec_new() configured the chip; start then stop it (codec interface only, no
+         * I2S) so its mic inputs, ADCs and clocks are powered down (es7210.c es7210_stop). */
+        in_codec->enable(in_codec, true);
+        in_codec->enable(in_codec, false);
+    }
 
-    if (board_audio_speaker_power(true) != ESP_OK) {
+    /* The speaker stream is opened once and stays open: esp_codec_dev's open (set_fmt) disables
+     * the I2S channel before configuring it, unconditionally, and the I2S driver logs an error
+     * when that channel isn't running ("i2s_channel_disable ... not enabled yet"). So start the
+     * channel first, open, and later switch power with board_audio_speaker_power(), which
+     * bypasses esp_codec_dev's open/close. */
+    ESP_ERROR_CHECK(i2s_channel_enable(tx));
+    esp_codec_dev_sample_info_t fs = k_fs_out;
+    if (esp_codec_dev_open(s_out, &fs) != ESP_CODEC_DEV_OK) {
         ESP_LOGE(TAG, "open speaker failed");
         return ESP_FAIL;
     }
+    s_out_on = true;
     esp_codec_dev_set_out_vol(s_out, 0);
-    if (board_audio_mic_power(true) != ESP_OK) {
-        ESP_LOGE(TAG, "open mic failed");
-        return ESP_FAIL;
-    }
+    /* The mic stays closed until board_audio_mic_power(true) (with_mic only). */
 
     ESP_LOGI(TAG, "ES8311 + ES7210 ready, %d Hz, PA on GPIO%d", BOARD_AUDIO_SAMPLE_RATE, BOARD_AUDIO_PA_EN);
     return ESP_OK;
 }
 
+/* Speaker power without closing the esp_codec_dev stream (see board_audio_init): the ES8311's
+ * own enable (es8311.c es8311_enable: on = start + amp on + unmute, off = mute + amp off +
+ * suspend) and the I2S TX channel (its clocks also feed the codec's MCLK, so it starts first). */
 esp_err_t board_audio_speaker_power(bool on)
 {
     if (s_out == NULL || on == s_out_on) {
         return s_out == NULL ? ESP_ERR_INVALID_STATE : ESP_OK;
     }
-    esp_codec_dev_sample_info_t fs = k_fs_out;
-    const int r = on ? esp_codec_dev_open(s_out, &fs) : esp_codec_dev_close(s_out);
-    if (r != ESP_CODEC_DEV_OK) {
-        ESP_LOGE(TAG, "speaker %s failed (%d)", on ? "on" : "off", r);
+    esp_err_t err;
+    int r;
+    if (on) {
+        err = i2s_channel_enable(s_tx);
+        r = s_out_codec->enable(s_out_codec, true);
+    } else {
+        r = s_out_codec->enable(s_out_codec, false);
+        err = i2s_channel_disable(s_tx);
+    }
+    if (err != ESP_OK || r != ESP_CODEC_DEV_OK) {
+        ESP_LOGE(TAG, "speaker %s failed (i2s %s, codec %d)", on ? "on" : "off", esp_err_to_name(err), r);
         return ESP_FAIL;
     }
     s_out_on = on;

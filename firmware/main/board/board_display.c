@@ -91,8 +91,9 @@ esp_err_t board_display_init(void)
         .trans_queue_depth = 10,
         .lcd_cmd_bits = 8,
         .lcd_param_bits = 8,
-        .on_color_trans_done = on_color_trans_done,
-        .user_ctx = s_draw_done,
+        /* No transfer-done callback here: esp_lvgl_port installs its own (and warns when it
+         * replaces one). board_display_draw_blocking() registers ours on first use; it is only
+         * used before LVGL runs (hardware test). */
     };
     ESP_ERROR_CHECK(esp_lcd_new_panel_io_spi((esp_lcd_spi_bus_handle_t)BOARD_LCD_SPI_HOST, &io_cfg, &s_io));
 
@@ -153,6 +154,12 @@ esp_err_t board_display_draw_blocking(int x0, int y0, int x1, int y1, const uint
         return ESP_ERR_INVALID_STATE;
     }
     xSemaphoreTake(s_draw_lock, portMAX_DELAY);
+    static bool s_cb_set;
+    if (!s_cb_set) {
+        const esp_lcd_panel_io_callbacks_t cbs = { .on_color_trans_done = on_color_trans_done };
+        ESP_ERROR_CHECK(esp_lcd_panel_io_register_event_callbacks(s_io, &cbs, s_draw_done));
+        s_cb_set = true;
+    }
     esp_err_t err = esp_lcd_panel_draw_bitmap(s_panel, x0, y0, x1, y1, pixels);
     if (err == ESP_OK && xSemaphoreTake(s_draw_done, pdMS_TO_TICKS(1000)) != pdTRUE) {
         ESP_LOGE(TAG, "draw timeout");
