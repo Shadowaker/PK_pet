@@ -107,12 +107,20 @@ esp_err_t ui_lvgl_init(void)
         .disp = s_disp,
         .handle = board_touch_handle(),
     };
+    /* Hidden on purpose (owner, 2026-12-08; docs/board.md "Known quirks"): this call installs the
+     * shared GPIO interrupt service "just in case", and ESP-IDF logs every install after the first
+     * as "E gpio: gpio_install_isr_service ... already installed". Harmless, and there is no API to
+     * ask first. Only the "gpio" tag, only for this call; failures still reach ESP_ERROR_CHECK. */
+    const esp_log_level_t gpio_log = esp_log_level_get("gpio");
+    esp_log_level_set("gpio", ESP_LOG_NONE);
     s_touch = lvgl_port_add_touch(&touch_cfg);
+    const esp_err_t chain_err = s_touch != NULL ? board_touch_chain_irq() : ESP_FAIL;
+    esp_log_level_set("gpio", gpio_log);
     if (s_touch == NULL) {
         ESP_LOGE(TAG, "add touch failed");
         return ESP_FAIL;
     }
-    ESP_ERROR_CHECK(board_touch_chain_irq());   /* tap-to-wake keeps working while LVGL is paused */
+    ESP_ERROR_CHECK(chain_err);   /* tap-to-wake keeps working while LVGL is paused */
     /* CPU frequency scaling (main.c): full speed while LVGL renders a frame, so the face keeps
      * its frame rate; the CPU idles at the low frequency in between. */
     ESP_ERROR_CHECK(esp_pm_lock_create(ESP_PM_CPU_FREQ_MAX, 0, "lvgl_render", &s_render_lock));
@@ -132,11 +140,6 @@ esp_err_t ui_lvgl_init(void)
 #endif
     ESP_LOGI(TAG, "LVGL %d.%d.%d ready", lv_version_major(), lv_version_minor(), lv_version_patch());
     return ESP_OK;
-}
-
-lv_display_t *ui_lvgl_display(void)
-{
-    return s_disp;
 }
 
 lv_indev_t *ui_lvgl_touch(void)

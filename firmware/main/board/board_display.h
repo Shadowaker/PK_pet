@@ -15,7 +15,6 @@ esp_lcd_panel_io_handle_t board_display_io(void);
 
 /* Backlight 0..100 %. */
 esp_err_t board_display_set_brightness(uint8_t percent);
-uint8_t board_display_get_brightness(void);
 
 /* Blocking draw of an RGB565 area (x1/y1 exclusive), pixels already byte-swapped for the panel
  * (see board_display_rgb565). For tests only: esp_lvgl_port installs its own completion callback,

@@ -89,3 +89,13 @@ A full backup of the board's original flash is in `backup/` (made in Phase 0, be
   `idf.py monitor --no-reset` to read the log without a reset.
 - **No port showing up?** Hold BOOT, plug in USB, release BOOT (ROM download mode).
 - **Battery reading without a battery** shows the charger's output (~4.1–4.2 V), not a real level.
+- **Hidden boot messages (on purpose).** The touch driver (via `esp_lvgl_port`) and each of the 3
+  buttons (`espressif/button`, power-save mode) install ESP-IDF's shared GPIO interrupt service
+  "just in case", and ESP-IDF logs every install after the first as
+  `E gpio: gpio_install_isr_service(...): GPIO isr service already installed`. That was 5 red lines
+  at every boot. They are harmless, and they can't be avoided from our code: there's no API to ask
+  whether the service is installed, and changing ESP-IDF or the managed components isn't durable.
+  So the `gpio` log tag is switched off **only around those calls** (`ui/ui_lvgl.c` touch setup,
+  `board/board_buttons.c` button creation) and restored right after. Every call is still checked
+  with `ESP_ERROR_CHECK`, so a real failure still stops the boot with an error. (Owner's decision,
+  2026-12-08.)

@@ -17,9 +17,6 @@ esp_err_t board_audio_init(bool with_mic);
 /* Speaker volume 0..100. 0 also keeps the amplifier quiet. */
 esp_err_t board_audio_set_volume(int percent);
 
-/* Mic gain in dB (ES7210 PGA, 0..37.5). */
-esp_err_t board_audio_set_mic_gain(float db);
-
 /* Blocking write/read of 16-bit mono PCM. len is in bytes. */
 /* Power: board_audio_init leaves the speaker on and the mic off. Off = codec suspended (ES8311 also mutes
  * and switches the NS4150B amp off via its PA pin), I2S direction stopped. On again restores

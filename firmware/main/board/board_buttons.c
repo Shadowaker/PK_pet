@@ -65,8 +65,16 @@ esp_err_t board_buttons_init(board_btn_cb_t cb, void *ctx)
             .active_level = BOARD_BTN_ACTIVE_LEVEL,
             .enable_power_save = true,
         };
+        /* Hidden on purpose (owner, 2026-12-08; docs/board.md "Known quirks"): this call installs the
+         * shared GPIO interrupt service "just in case", and ESP-IDF logs every install after the first
+         * as "E gpio: gpio_install_isr_service ... already installed". Harmless, and there is no API to
+         * ask first. Only the "gpio" tag, only for this call; failures still reach ESP_ERROR_CHECK. */
+        const esp_log_level_t gpio_log = esp_log_level_get("gpio");
+        esp_log_level_set("gpio", ESP_LOG_NONE);
         button_handle_t h = NULL;
-        ESP_ERROR_CHECK(iot_button_new_gpio_device(&btn_cfg, &gpio_cfg, &h));
+        const esp_err_t err = iot_button_new_gpio_device(&btn_cfg, &gpio_cfg, &h);
+        esp_log_level_set("gpio", gpio_log);
+        ESP_ERROR_CHECK(err);
         for (size_t e = 0; e < sizeof(k_events) / sizeof(k_events[0]); e++) {
             const uintptr_t v = ((uintptr_t)id << 8) | e;
             ESP_ERROR_CHECK(iot_button_register_cb(h, k_events[e].from, NULL, on_button, (void *)v));

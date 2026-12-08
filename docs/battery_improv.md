@@ -426,9 +426,8 @@ To replace these with real numbers: measure the current in series with the batte
 
 ## 14. Known leftovers
 
-- `E gpio: gpio_install_isr_service … already installed` (5×) at boot: the touch driver and each
-  button each try to install the shared GPIO interrupt service, and ESP-IDF logs every call after
-  the first as an error. Harmless; it can't be avoided from our code (see section 6 for the
-  I2S errors, which were fixed).
+- `E gpio: gpio_install_isr_service … already installed` (5× at boot) is now **hidden** around the
+  calls that cause it (see `docs/board.md`, "Known quirks"). The I2S errors were fixed (section 6).
+  The boot log has no error lines.
 - Current draw is not measured, skipped by the owner (section 12).
 - The empty-battery shutdown has not fired on the board yet (section 9).

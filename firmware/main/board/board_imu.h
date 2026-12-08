@@ -24,4 +24,3 @@ int board_imu_int_level(void);
 esp_err_t board_imu_wom_enable(uint8_t threshold_mg);
 /* Back to the normal configuration (8 g, 512 dps, 125 Hz, both sensors on). */
 esp_err_t board_imu_wom_disable(void);
-bool board_imu_wom_active(void);

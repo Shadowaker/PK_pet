@@ -9,5 +9,4 @@
  * Touch LVGL objects only from LVGL callbacks/timers or between lvgl_port_lock()/unlock(). */
 esp_err_t ui_lvgl_init(void);
 
-lv_display_t *ui_lvgl_display(void);
 lv_indev_t *ui_lvgl_touch(void);

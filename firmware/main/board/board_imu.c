@@ -256,8 +256,3 @@ esp_err_t board_imu_wom_disable(void)
     settle();
     return ESP_OK;
 }
-
-bool board_imu_wom_active(void)
-{
-    return s_wom;
-}

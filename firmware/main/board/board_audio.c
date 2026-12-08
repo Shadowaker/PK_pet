@@ -263,13 +263,6 @@ esp_err_t board_audio_set_volume(int percent)
     return esp_codec_dev_set_out_vol(s_out, percent) == ESP_CODEC_DEV_OK ? ESP_OK : ESP_FAIL;
 }
 
-esp_err_t board_audio_set_mic_gain(float db)
-{
-    return esp_codec_dev_set_in_channel_gain(s_in, ESP_CODEC_DEV_MAKE_CHANNEL_MASK(0), db) == ESP_CODEC_DEV_OK
-               ? ESP_OK
-               : ESP_FAIL;
-}
-
 esp_err_t board_audio_write(const int16_t *pcm, size_t len)
 {
     /* esp_codec_dev_write takes a non-const pointer but does not modify the data. */

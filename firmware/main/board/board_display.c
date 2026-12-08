@@ -24,7 +24,6 @@ static esp_lcd_panel_io_handle_t s_io;
 static esp_lcd_panel_handle_t s_panel;
 static SemaphoreHandle_t s_draw_done;
 static SemaphoreHandle_t s_draw_lock; /* one blocking draw at a time (several test tasks draw) */
-static uint8_t s_brightness;
 
 static bool on_color_trans_done(esp_lcd_panel_io_handle_t io, esp_lcd_panel_io_event_data_t *edata,
                                 void *user_ctx)
@@ -135,17 +134,10 @@ esp_err_t board_display_set_brightness(uint8_t percent)
     if (err == ESP_OK) {
         err = ledc_update_duty(BL_LEDC_MODE, BL_LEDC_CHANNEL);
     }
-    if (err == ESP_OK) {
-        s_brightness = percent;
-    } else {
+    if (err != ESP_OK) {
         ESP_LOGE(TAG, "set brightness %u%%: %s", percent, esp_err_to_name(err));
     }
     return err;
-}
-
-uint8_t board_display_get_brightness(void)
-{
-    return s_brightness;
 }
 
 esp_err_t board_display_draw_blocking(int x0, int y0, int x1, int y1, const uint16_t *pixels)

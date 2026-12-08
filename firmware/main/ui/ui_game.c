@@ -143,11 +143,6 @@ void ui_game_show(bool show)
     }
 }
 
-bool ui_game_is_shown(void)
-{
-    return s_root != NULL && !lv_obj_is_hidden(s_root);
-}
-
 static void set_heart(lv_obj_t *h, bool on)
 {
     const lv_color_t c = lv_color_hex(on ? HEART_ON : HEART_OFF);
