@@ -29,4 +29,12 @@ menu "Monster Pet"
             Three on-screen steps (flat, upright, left edge down), each confirmed with a tap.
             Saves the IMU orientation and gyro offset to NVS. Flash once, then turn off again.
 
+    config PET_SLEEP_ON_USB
+        bool "Light sleep even with a PC on the USB port (testing)"
+        default n
+        help
+            Normally the board stays awake while a PC is connected, because light sleep switches
+            the ESP32-S3's USB serial port off (the PC sees the port vanish and come back at every
+            wake). Turn on to test sleep with the serial monitor attached; logs arrive in bursts.
+
 endmenu

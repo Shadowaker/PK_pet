@@ -13,6 +13,14 @@ typedef struct {
 esp_err_t board_imu_init(void);
 esp_err_t board_imu_read(board_imu_sample_t *out);
 
-/* Raw level of the IMU interrupt line (GPIO6). The chip's interrupt sources are not
- * configured yet (needs the QMI8658 datasheet; done when motion events are added). */
+/* Raw level of the IMU interrupt line (GPIO6 = QMI8658 INT1). */
 int board_imu_int_level(void);
+
+/* Wake on Motion (QMI8658C datasheet Rev 0.6, section 9): gyro off, accelerometer in its
+ * low-power 21 Hz mode, and INT1 (GPIO6) toggles on every motion above threshold_mg.
+ * After enabling, INT1 is low: wake the host on a HIGH level. board_imu_read() still works
+ * (accel only, gyro reads 0). Not thread-safe against board_imu_read(): the caller serialises. */
+esp_err_t board_imu_wom_enable(uint8_t threshold_mg);
+/* Back to the normal configuration (8 g, 512 dps, 125 Hz, both sensors on). */
+esp_err_t board_imu_wom_disable(void);
+bool board_imu_wom_active(void);

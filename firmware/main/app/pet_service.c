@@ -9,7 +9,9 @@
 #include "ui_face.h"
 #include "ui_status.h"
 #include "board_battery.h"
+#include "board_buttons.h"
 #include "board_touch.h"
+#include "power_sleep.h"
 #include "ui_settings.h"
 #include "net_time.h"
 #include "net_wifi.h"
@@ -28,6 +30,7 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
+#include "sdkconfig.h"
 #include "freertos/task.h"
 #include "nvs.h"
 
@@ -46,6 +49,10 @@ static const char *TAG = "pet";
 #define BURP_PCT         30              /* chance of a burp after eating */
 #define DIM_AFTER_MS     30000           /* no use for this long: dim the screen ... */
 #define OFF_AFTER_MS     120000          /* ... and this long: Mochi dozes off, screen off */
+#define SLEEP_MAX_MS     30000           /* screen off: light sleep, waking this often for pet time */
+#define WAKE_AWAKE_MS    1000            /* after a touch/button wake: stay up for the click etc. */
+#define MOTION_CHECK_MS  2000            /* after a motion wake: gyro on, was it picked up? */
+#define SLEEP_RETRY_MS   200             /* a wake line was already active: try again after this */
 #define BATT_EVERY_MS    30000
 #define BATT_ICON_BELOW  20              /* battery icon on the face at/below this % (or charging) */
 #define BATT_LOW         15              /* low-battery reaction at/below this % */
@@ -78,6 +85,9 @@ static int64_t s_activity_us;            /* last time the owner did something */
 static uint32_t s_touch_irqs;            /* touch interrupt count last seen */
 static bool s_dimmed;
 static bool s_auto_off;                  /* screen went off by itself: a tap or movement wakes it */
+static int64_t s_awake_until_us;         /* screen off: no light sleep before this */
+static bool s_touch_woke;                /* light sleep ended by a touch (its interrupt was masked) */
+static bool s_usb_noted;
 static int s_batt_pct = -1;              /* smoothed; -1 = not read yet */
 static float s_batt_v;
 static bool s_charging;
@@ -365,6 +375,11 @@ static void log_stats(void)
              s_pet.name, pet_stage_name((pet_stage_t)s_pet.stage), (unsigned long)s_pet.age_minutes, s_pet.hunger,
              s_pet.happiness, s_pet.energy, s_pet.hygiene, s_pet.health, s_pet.is_asleep ? "asleep" : "awake",
              s_pet.poop_count, pet_mood_name(pet_mood(&s_pet, minute_of_day())));
+    uint32_t sleeps, asleep_s;
+    power_sleep_totals(&sleeps, &asleep_s);
+    ESP_LOGI(TAG, "power: up %lu s, light sleep %lu times, %lu s asleep, battery %d %%",
+             (unsigned long)(esp_timer_get_time() / 1000000), (unsigned long)sleeps, (unsigned long)asleep_s,
+             s_batt_pct);
 }
 
 static void do_action(pet_event_t ev)
@@ -440,9 +455,13 @@ static void screen_button(void)
         s_dimmed = false;
         power_screen_set(false);
         audio_set_alerts_only(true);   /* dark: only the warning may sound */
+        net_wifi_pause();              /* radio off while dark; light sleep can't keep a link */
     } else {
         power_screen_set(true);              /* eyes still closed (or the egg) */
         s_auto_off = false;
+        uint32_t sleeps, asleep_s;
+        power_sleep_totals(&sleeps, &asleep_s);
+        ESP_LOGI(TAG, "light sleep so far: %lu times, %lu s", (unsigned long)sleeps, (unsigned long)asleep_s);
         s_dimmed = false;
         s_activity_us = esp_timer_get_time();
         audio_set_alerts_only(false);
@@ -455,6 +474,8 @@ static void screen_button(void)
         if (s_pet.stage != PET_STAGE_EGG && !s_pet.is_asleep) {
             audio_play(SFX_CHIRP);
         }
+        input_motion_set_low_power(false);   /* full-rate motion again (~100 ms) */
+        net_wifi_resume();
     }
 }
 
@@ -804,8 +825,9 @@ static void activity(void)
 static void power_tick(int64_t now_us)
 {
     const uint32_t irqs = board_touch_irq_count();
-    const bool touched = irqs != s_touch_irqs;
+    const bool touched = irqs != s_touch_irqs || s_touch_woke;
     s_touch_irqs = irqs;
+    s_touch_woke = false;
 
     if (!power_screen_is_on()) {
         if (s_auto_off && touched) {
@@ -866,6 +888,59 @@ static void battery_tick(int64_t now_us)
     }
 }
 
+/* Screen off and nothing going on: light sleep until the timer, a button, or (screen off by
+ * itself) a touch or movement. Returns true if it slept. */
+static bool maybe_sleep(void)
+{
+    if (power_screen_is_on()) {
+        return false;
+    }
+    const int64_t now_us = esp_timer_get_time();
+    if (now_us < s_awake_until_us || uxQueueMessagesWaiting(s_queue) > 0 || audio_is_busy() ||
+        board_buttons_busy() || s_dirty_since_us >= 0) {
+        return false;   /* a save waits SAVE_DELAY_MS: let it happen first */
+    }
+#if !CONFIG_PET_SLEEP_ON_USB
+    if (power_sleep_usb_host()) {
+        if (!s_usb_noted) {
+            s_usb_noted = true;
+            ESP_LOGI(TAG, "PC on USB: no light sleep (keeps the serial port)");
+        }
+        return false;
+    }
+    s_usb_noted = false;
+#endif
+    if (!input_motion_low_power() && input_motion_set_low_power(true) != ESP_OK) {
+        ESP_LOGW(TAG, "IMU wake-on-motion failed: sleeping without motion wake");
+    }
+    const bool on_use = s_auto_off;   /* a PWR-off only ends with a button */
+    const power_wake_t w = power_sleep_light(SLEEP_MAX_MS, on_use);
+    const int64_t after_us = esp_timer_get_time();
+    ESP_LOGD(TAG, "woke: %s", power_wake_name(w));
+    switch (w) {
+    case POWER_WAKE_NONE:
+        s_awake_until_us = after_us + (int64_t)SLEEP_RETRY_MS * 1000;
+        return false;
+    case POWER_WAKE_TIMER:
+        input_motion_poll();      /* one accel sample: lying flat keeps counting */
+        break;
+    case POWER_WAKE_TOUCH:
+        s_touch_woke = true;
+        s_awake_until_us = after_us + (int64_t)WAKE_AWAKE_MS * 1000;
+        break;
+    case POWER_WAKE_BUTTON:
+        s_awake_until_us = after_us + (int64_t)WAKE_AWAKE_MS * 1000;
+        break;
+    case POWER_WAKE_MOTION:
+        /* Gyro on for a moment: motion_feed reports MOTION_MOVED if it was really picked up. */
+        ESP_LOGI(TAG, "motion wake: checking");
+        input_motion_set_low_power(false);
+        s_awake_until_us = esp_timer_get_time() + (int64_t)MOTION_CHECK_MS * 1000;
+        break;
+    }
+    return true;
+}
+
 static void tick(void)
 {
     const int64_t now_us = esp_timer_get_time();
@@ -909,10 +984,13 @@ static void pet_task(void *arg)
 {
     (void)arg;
     int64_t last_log_us = 0;
+    bool slept = false;
     for (;;) {
         queued_t q;
-        /* Wake for events, and often enough for reactions/saves; pet time advances in tick(). */
-        if (xQueueReceive(s_queue, &q, pdMS_TO_TICKS(500)) == pdTRUE) {
+        /* Wake for events, and often enough for reactions/saves; pet time advances in tick().
+         * Screen off: shorter waits, and none right after a light sleep (back to sleep quickly). */
+        const TickType_t wait = power_screen_is_on() ? pdMS_TO_TICKS(500) : (slept ? 0 : pdMS_TO_TICKS(100));
+        if (xQueueReceive(s_queue, &q, wait) == pdTRUE) {
             handle(q.ev, q.arg);
         }
         tick(); /* cheap: pet time only moves in whole seconds, minutes inside pet_update */
@@ -929,6 +1007,7 @@ static void pet_task(void *arg)
             log_stats();
             refresh_stats_if_open();
         }
+        slept = maybe_sleep();
     }
 }
 

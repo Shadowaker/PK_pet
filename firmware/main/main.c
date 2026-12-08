@@ -25,6 +25,7 @@
 #include "motion_store.h"
 #include "pet_service.h"
 #include "power_screen.h"
+#include "power_sleep.h"
 #include "ui_face.h"
 #include "ui_lvgl.h"
 
@@ -206,5 +207,6 @@ void app_main(void)
         ESP_LOGE(TAG, "Wi-Fi start failed: running without network");
     }
     ESP_ERROR_CHECK(board_buttons_init(on_button, NULL));
+    ESP_ERROR_CHECK(power_sleep_init());   /* after the buttons: their pins are wake sources */
     ESP_LOGI(TAG, "pet running");
 }

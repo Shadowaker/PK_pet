@@ -14,10 +14,12 @@ static const char *TAG = "audio";
 
 #define QUEUE_LEN      6
 #define DEFAULT_VOLUME 60
+#define DMA_TAIL_MS    100   /* I2S DMA holds 6 x 240 frames = 90 ms at 16 kHz (board_audio.c) */
 
 static QueueHandle_t s_queue;
 static volatile int s_volume = DEFAULT_VOLUME;
 static volatile bool s_alerts_only;
+static volatile bool s_playing;
 
 static void load_volume(void)
 {
@@ -36,14 +38,18 @@ static void audio_task(void *arg)
     (void)arg;
     for (;;) {
         sfx_id_t id;
-        if (xQueueReceive(s_queue, &id, portMAX_DELAY) != pdTRUE) {
+        /* Peek first so audio_is_busy() never sees "queue empty, not playing" in between. */
+        if (xQueuePeek(s_queue, &id, portMAX_DELAY) != pdTRUE) {
             continue;
         }
+        s_playing = true;
+        (void)xQueueReceive(s_queue, &id, 0);
         const size_t n = sfx_length(id);
         /* Up to 2 s of 16 kHz audio (64 kB): PSRAM is fine, the I2S driver copies it into DMA buffers. */
         int16_t *pcm = heap_caps_malloc(n * sizeof(int16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
         if (pcm == NULL) {
             ESP_LOGE(TAG, "no memory for %s", sfx_name(id));
+            s_playing = uxQueueMessagesWaiting(s_queue) > 0;
             continue;
         }
         sfx_render(id, pcm);
@@ -52,6 +58,10 @@ static void audio_task(void *arg)
             ESP_LOGE(TAG, "play %s failed", sfx_name(id));
         }
         heap_caps_free(pcm);
+        if (uxQueueMessagesWaiting(s_queue) == 0) {
+            vTaskDelay(pdMS_TO_TICKS(DMA_TAIL_MS));   /* the DMA buffers are still playing */
+            s_playing = false;
+        }
     }
 }
 
@@ -79,6 +89,11 @@ void audio_play(sfx_id_t id)
     if (xQueueSend(s_queue, &id, 0) != pdTRUE) {
         ESP_LOGD(TAG, "queue full, dropped %s", sfx_name(id));
     }
+}
+
+bool audio_is_busy(void)
+{
+    return s_playing || (s_queue != NULL && uxQueueMessagesWaiting(s_queue) > 0);
 }
 
 void audio_set_alerts_only(bool alerts_only)

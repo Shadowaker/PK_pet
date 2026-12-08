@@ -25,6 +25,11 @@ esp_err_t net_wifi_start(net_state_cb_t cb);
 net_state_t net_wifi_state(void);
 void net_wifi_ssid(char *buf, size_t len);           /* saved network name ("" if none) */
 
+/* Screen off: the radio is switched off (saves power, and light sleep can't keep a connection).
+ * Resume reconnects to the saved network. Ignored in setup mode. Pet task. */
+void net_wifi_pause(void);
+void net_wifi_resume(void);
+
 esp_err_t net_wifi_setup_start(void);
 void net_wifi_setup_stop(void);                      /* back to the saved network, if any */
 

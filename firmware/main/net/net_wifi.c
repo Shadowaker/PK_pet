@@ -26,6 +26,7 @@ static esp_netif_t *s_sta, *s_ap;
 static esp_timer_handle_t s_retry_timer, s_switch_timer;
 static uint32_t s_retry_ms = RETRY_MIN_MS;
 static int s_failures;
+static volatile bool s_paused;
 static char s_scan[MAX_SCAN][33];
 static int s_scan_n;
 
@@ -81,7 +82,7 @@ static void connect_saved(void)
 static void retry_cb(void *arg)
 {
     (void)arg;
-    if (s_state != NET_SETUP_MODE && s_state != NET_CONNECTED) {
+    if (!s_paused && s_state != NET_SETUP_MODE && s_state != NET_CONNECTED) {
         connect_saved();
     }
 }
@@ -90,11 +91,11 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     (void)arg;
     if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
-        if (s_state != NET_SETUP_MODE) {
+        if (!s_paused && s_state != NET_SETUP_MODE) {
             connect_saved();
         }
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
-        if (s_state == NET_SETUP_MODE || s_state == NET_NOT_SET_UP) {
+        if (s_paused || s_state == NET_SETUP_MODE || s_state == NET_NOT_SET_UP) {
             return;
         }
         const wifi_event_sta_disconnected_t *d = data;
@@ -152,6 +153,32 @@ esp_err_t net_wifi_start(net_state_cb_t cb)
 net_state_t net_wifi_state(void)
 {
     return s_state;
+}
+
+void net_wifi_pause(void)
+{
+    if (s_paused || s_state == NET_SETUP_MODE) {
+        return;
+    }
+    s_paused = true;
+    esp_timer_stop(s_retry_timer);
+    const esp_err_t err = esp_wifi_stop();
+    ESP_LOGI(TAG, "paused (radio off): %s", esp_err_to_name(err));
+}
+
+void net_wifi_resume(void)
+{
+    if (!s_paused) {
+        return;
+    }
+    s_paused = false;
+    s_failures = 0;
+    s_retry_ms = RETRY_MIN_MS;
+    if (s_state == NET_CONNECTED || s_state == NET_OFFLINE) {
+        set_state(NET_CONNECTING);   /* the link went down with the radio */
+    }
+    const esp_err_t err = esp_wifi_start();   /* STA_START event -> connect_saved() */
+    ESP_LOGI(TAG, "resumed: %s", esp_err_to_name(err));
 }
 
 static void do_scan(void)

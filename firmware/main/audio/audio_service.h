@@ -11,6 +11,9 @@ esp_err_t audio_service_start(void);
 /* Queue a sound; never blocks (dropped when the queue is full or the volume is 0). Any task. */
 void audio_play(sfx_id_t id);
 
+/* A sound is queued or still playing (including the I2S DMA tail). Any task. */
+bool audio_is_busy(void);
+
 /* Screen off: only warnings (SFX_ALERT) play, everything else is dropped. */
 void audio_set_alerts_only(bool alerts_only);
 
