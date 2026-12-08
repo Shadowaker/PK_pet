@@ -150,9 +150,12 @@ During the mini-game the buttons are ignored.
 
 ### 6.3 Menu
 
-Swipe up or press PLUS. The menu fills the screen with **two pages of four big tiles**; swipe
-left/right to switch pages (dots at the bottom), swipe down / BOOT / PLUS to close. It always
-opens on page 1.
+Swipe up or press PLUS. The menu fills the screen with **two pages of four big tiles**. Each
+tile is a soft 3D button with a small icon. The tiles pop in one after another, squish when
+pressed, and shrink away when the menu closes. Swipe left/right to switch pages (the new tiles
+pop in, and a pill slides between the dots at the bottom). Swipe down, BOOT or PLUS closes it.
+It always opens on page 1. While Mochi sleeps, the Sleep tile says "Wake" and its moon becomes
+a sun.
 
 | Page 1: everyday | Page 2: occasionally |
 |---|---|
