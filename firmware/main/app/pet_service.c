@@ -47,8 +47,8 @@ static const char *TAG = "pet";
 #define SNORE_EVERY_MS   25000           /* a snore now and then while asleep (screen on) */
 #define CALL_EVERY_MS    (20 * 60 * 1000) /* attention call repeat while still needy */
 #define BURP_PCT         30              /* chance of a burp after eating */
-#define DIM_AFTER_MS     30000           /* no use for this long: dim the screen ... */
-#define OFF_AFTER_MS     120000          /* ... and this long: Mochi dozes off, screen off */
+#define DIM_AFTER_MS     20000           /* no use for this long: dim the screen ... */
+#define OFF_AFTER_MS     90000           /* ... and this long: Mochi dozes off, screen off */
 #define SLEEP_MAX_MS     30000           /* screen off: light sleep, waking this often for pet time */
 #define WAKE_AWAKE_MS    1000            /* after a touch/button wake: stay up for the click etc. */
 #define SLEEP_RETRY_MS   200             /* a wake line was already active: try again after this */
@@ -56,6 +56,11 @@ static const char *TAG = "pet";
 #define BATT_ICON_BELOW  20              /* battery icon on the face at/below this % (or charging) */
 #define BATT_LOW         15              /* low-battery reaction at/below this % */
 #define BATT_NAG_MS      (10 * 60 * 1000)
+/* Empty: switch off (battery power latch) instead of draining the LiPo. 3.40 V smoothed, under
+ * load, is near the end of a LiPo's useful charge; 3 readings in a row (BATT_EVERY_MS apart). */
+#define BATT_OFF_V       3.40f
+#define BATT_OFF_READS   3
+#define BYE_MS           3000
 #define TOAST_MS         2000
 #define POKE_WINDOW_MS   6000            /* this many pokes within the window annoys it */
 #define POKE_ANNOYED     5
@@ -92,6 +97,7 @@ static bool s_usb_noted;
 static int s_batt_pct = -1;              /* smoothed; -1 = not read yet */
 static float s_batt_v;
 static bool s_charging;
+static int s_batt_empty_reads;
 static int64_t s_last_batt_us, s_last_batt_nag_us;
 static int64_t s_last_call_us;
 static pet_mood_t s_last_call_mood = (pet_mood_t)-1;
@@ -169,6 +175,7 @@ static void mark_dirty(void)
 }
 
 static void activity(void);
+static void set_dimmed(bool dim);
 
 /* ------------------------------------------------------------------ face */
 
@@ -463,7 +470,7 @@ static void screen_button(void)
         uint32_t sleeps, asleep_s;
         power_sleep_totals(&sleeps, &asleep_s);
         ESP_LOGI(TAG, "light sleep so far: %lu times, %lu s", (unsigned long)sleeps, (unsigned long)asleep_s);
-        s_dimmed = false;
+        set_dimmed(false);                   /* full brightness and frame rate */
         s_activity_us = esp_timer_get_time();
         audio_set_alerts_only(false);
         vTaskDelay(pdMS_TO_TICKS(WAKE_PAUSE_MS));
@@ -812,12 +819,22 @@ static void sounds_of_life(int64_t now_us)
 
 /* ------------------------------------------------------------------ power */
 
+/* Dimmed: backlight down and the face at half frame rate */
+static void set_dimmed(bool dim)
+{
+    power_screen_dim(dim);
+    if (ui_lock("face rate")) {
+        ui_face_set_slow(dim);
+        lvgl_port_unlock();
+    }
+    s_dimmed = dim;
+}
+
 static void activity(void)
 {
     s_activity_us = esp_timer_get_time();
     if (s_dimmed && power_screen_is_on()) {
-        power_screen_dim(false);
-        s_dimmed = false;
+        set_dimmed(false);
     }
 }
 
@@ -850,9 +867,31 @@ static void power_tick(int64_t now_us)
         screen_button();          /* Mochi dozes off, screen goes dark */
         s_auto_off = true;
     } else if (idle_ms >= DIM_AFTER_MS && !s_dimmed) {
-        power_screen_dim(true);
-        s_dimmed = true;
+        set_dimmed(true);
     }
+}
+
+/* Battery empty: Mochi says goodbye (if the screen is on), the pet is saved, and the board
+ * switches its own power off. On USB power the latch can't cut the power: carry on. */
+static void battery_shutdown(void)
+{
+    ESP_LOGW(TAG, "battery empty (%.2f V): saving and switching off", s_batt_v);
+    if (power_screen_is_on()) {
+        close_overlays();
+        react_for(UI_EXPR_SLEEPY, BYE_MS);
+        toast("Bye... charge me!");
+        audio_play(SFX_ALERT);
+        vTaskDelay(pdMS_TO_TICKS(BYE_MS));
+    }
+    save();
+    const bool was_on = power_screen_is_on();
+    power_screen_set(false);
+    vTaskDelay(pdMS_TO_TICKS(200));
+    board_battery_power_off();
+    vTaskDelay(pdMS_TO_TICKS(2000));
+    ESP_LOGW(TAG, "still powered (USB?): carrying on");
+    power_screen_set(was_on);
+    s_batt_empty_reads = 0;
 }
 
 /* Battery every BATT_EVERY_MS: smoothed %, icon on the face, low-battery reaction. */
@@ -876,6 +915,11 @@ static void battery_tick(int64_t now_us)
     if (ui_lock("battery icon")) {
         ui_status_battery(s_batt_pct, s_charging, BATT_ICON_BELOW);
         ui_lock_release();
+    }
+    s_batt_empty_reads = !s_charging && s_batt_v <= BATT_OFF_V ? s_batt_empty_reads + 1 : 0;
+    if (s_batt_empty_reads >= BATT_OFF_READS) {
+        battery_shutdown();
+        return;
     }
     if (!s_charging && s_batt_pct <= BATT_LOW && s_pet.stage != PET_STAGE_EGG &&
         (s_last_batt_nag_us == 0 || now_us - s_last_batt_nag_us >= (int64_t)BATT_NAG_MS * 1000)) {

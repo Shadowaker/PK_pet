@@ -37,7 +37,7 @@ static void screen_on(void)
     lvgl_port_resume();
     /* Let the first frame reach the panel before the backlight comes on (no flash of old pixels). */
     vTaskDelay(pdMS_TO_TICKS(60));
-    board_display_set_brightness(s_brightness);
+    board_display_set_brightness((uint8_t)power_screen_hw_pct(s_brightness));
     s_on = true;
     ESP_LOGI(TAG, "screen on");
 }
@@ -48,27 +48,27 @@ esp_err_t power_screen_init(uint8_t brightness_percent)
     nvs_handle_t h;
     if (nvs_open("screen", NVS_READONLY, &h) == ESP_OK) {
         int32_t v;
-        if (nvs_get_i32(h, "bright", &v) == ESP_OK && v >= 10 && v <= 100) {
+        if (nvs_get_i32(h, "bright2", &v) == ESP_OK && v >= 10 && v <= 100) {
             s_brightness = (uint8_t)v;
         }
         nvs_close(h);
     }
-    return board_display_set_brightness(s_brightness);
+    return board_display_set_brightness((uint8_t)power_screen_hw_pct(s_brightness));
 }
 
 void power_screen_set_brightness(int percent)
 {
     s_brightness = (uint8_t)(percent < 10 ? 10 : (percent > 100 ? 100 : percent));
     if (s_on) {
-        board_display_set_brightness(s_brightness);
+        board_display_set_brightness((uint8_t)power_screen_hw_pct(s_brightness));
     }
     nvs_handle_t h;
     if (nvs_open("screen", NVS_READWRITE, &h) == ESP_OK) {
-        nvs_set_i32(h, "bright", s_brightness);
+        nvs_set_i32(h, "bright2", s_brightness);
         nvs_commit(h);
         nvs_close(h);
     }
-    ESP_LOGI(TAG, "brightness %u%%", s_brightness);
+    ESP_LOGI(TAG, "brightness %u%% (backlight %d%%)", s_brightness, power_screen_hw_pct(s_brightness));
 }
 
 void power_screen_dim(bool dim)
@@ -76,8 +76,9 @@ void power_screen_dim(bool dim)
     if (!s_on) {
         return;
     }
-    const int low = s_brightness / 4 < 5 ? 5 : s_brightness / 4;
-    board_display_set_brightness((uint8_t)(dim ? low : s_brightness));
+    const int hw = power_screen_hw_pct(s_brightness);
+    const int low = hw / 4 < 5 ? 5 : hw / 4;
+    board_display_set_brightness((uint8_t)(dim ? low : hw));
 }
 
 int power_screen_get_brightness(void)

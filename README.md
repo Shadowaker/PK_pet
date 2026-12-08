@@ -74,3 +74,56 @@ for t in pet_tests gesture_tests motion_cal_tests motion_tests snack_game_tests;
 python3 sim/pet_sim.py --scenario care --days 3 --every 120   # also: neglect, feed_only
 python3 sim/pet_sim.py --check     # C and Python must give the same history (build tests first)
 ```
+
+## Power and battery
+
+Battery: 3.7 V 1000 mAh LiPo (803040, 1S) on the MX1.25 header. Code: `firmware/main/power/`,
+`app/pet_service.c` (timings), `board/board_battery.c` (ADC, power latch).
+
+### Brightness and volume (owner's choice, 2026-12-08)
+Both settings go from 0/10 % to 100 % in Settings, but they are **scaled** to save battery and
+spare the speaker:
+
+| Setting | 100 % on the slider = | Default (new install / after this change) |
+|---|---|---|
+| Brightness | 80 % real backlight (`POWER_SCREEN_MAX_HW_PCT`, `power/power_screen.h`) | 44 % = **35 % real** (`POWER_SCREEN_DEFAULT_PCT`) |
+| Volume | 80 % codec volume (`MAX_CODEC_VOL`, `audio/audio_service.c`) | 44 % = **35 % real** (`DEFAULT_VOLUME`) |
+
+Saved in NVS as `screen/bright2` and `audio/vol2` (new keys: older saved values were on the old
+scale and are ignored). The hardware test (`PET_HW_TEST`) still uses the full backlight range.
+
+### Screen timing
+- No use for **20 s**: the screen dims to a quarter of its backlight and the face animates at
+  ~15 fps instead of ~30.
+- No use for **90 s**: Mochi dozes off and the screen turns off. Never during a game or Wi-Fi setup.
+- Wakes on a **tap** or **any button**. Picking the board up does **not** wake it (owner's choice).
+  After a PWR press only PWR turns it back on.
+
+### Screen off
+- Light sleep whenever nothing is going on; a timer wakes it every 30 s for pet time, the
+  battery check and attention calls (~90 % or more of dark time asleep, measured 2026-12-08).
+- Wi-Fi radio off; it reconnects when the screen comes back on.
+- IMU in low-power accelerometer mode (one reading per wake keeps "lying flat -> dozes off" working).
+- No light sleep while a PC is on USB (the ESP32-S3's USB serial port can't survive it).
+
+### Always
+- CPU frequency scaling: 240 MHz while a frame or a sound is rendered (or Wi-Fi needs it),
+  80 MHz otherwise (`esp_pm_configure` in `main.c`).
+- Speaker codec and amplifier switch off 2 s after the last sound; the microphone ADC is off
+  (until voice, Phase 7).
+
+### Battery
+- Icon top-right; at <= 15 % (not charging) Mochi gets sleepy, shows a toast and warns every 10 min.
+- **Empty: <= 3.40 V** (smoothed) for 3 readings in a row (90 s), not charging: Mochi says goodbye,
+  the pet is saved and the board switches its own power off (power latch) to protect the LiPo.
+  Charge it, then press PWR (or plug in USB) to start again.
+- Rough life (estimated from datasheet figures, **not measured**): screen on ~6-8 h; with about
+  an hour of screen per day, ~4-5 days between charges.
+
+### Diagnostics
+- Every minute: `pet: power: up … s, light sleep N times, … s asleep, battery … %`.
+- Sleep totals survive a reset (RTC memory). Opening the serial port with DTR low resets the board;
+  the next boot then logs `power_sleep: previous run: …` (wake causes, and why it stayed awake).
+  `idf.py monitor --no-reset` reads the log without resetting.
+- Kconfig (Monster Pet menu): `PET_SLEEP_ON_USB` (sleep even with a PC attached; the serial port
+  drops), `PET_SLEEP_DEBUG` (stay up 3 s after every wake and log it).

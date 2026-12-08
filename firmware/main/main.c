@@ -1,6 +1,7 @@
 /* Monster Pet — init order and task startup only. */
 #include "driver/gpio.h"
 #include "esp_log.h"
+#include "esp_pm.h"
 #include "esp_random.h"
 #include "nvs_flash.h"
 #include "esp_lvgl_port.h"
@@ -31,7 +32,6 @@
 
 static const char *TAG = "main";
 
-#define SCREEN_BRIGHTNESS 80
 
 /* Buttons (button timer task: keep short, never block):
  *   PWR click: screen off/on      PLUS click: open/close the menu      BOOT click: back (close)
@@ -160,6 +160,13 @@ void app_main(void)
 {
     ESP_LOGI(TAG, "Monster Pet booting");
 
+    /* CPU frequency scaling: 240 MHz while something holds a CPU_FREQ_MAX lock (LVGL rendering,
+     * sound rendering, Wi-Fi), 80 MHz otherwise. 80 MHz still runs from the PLL, so APB stays
+     * 80 MHz and the LEDC/SPI/I2C timings don't change. No automatic light sleep: power_sleep
+     * does that explicitly while the screen is off. */
+    const esp_pm_config_t pm = { .max_freq_mhz = 240, .min_freq_mhz = 80, .light_sleep_enable = false };
+    ESP_ERROR_CHECK(esp_pm_configure(&pm));
+
     /* First: hold the battery power latch so the board stays on when running from battery. */
     ESP_ERROR_CHECK(board_battery_init());
     nvs_init();
@@ -179,7 +186,7 @@ void app_main(void)
 
     ESP_ERROR_CHECK(ui_lvgl_init());
 #ifdef CONFIG_PET_IMU_CAL
-    board_display_set_brightness(SCREEN_BRIGHTNESS);
+    board_display_set_brightness((uint8_t)power_screen_hw_pct(POWER_SCREEN_DEFAULT_PCT));
     motion_cal_run();
     return;
 #endif
@@ -195,7 +202,7 @@ void app_main(void)
     ui_face_create(lv_screen_active());
     ui_face_set_expression((ui_expr_t)CONFIG_PET_UI_START_EXPR);
     lvgl_port_unlock();
-    ESP_ERROR_CHECK(power_screen_init(SCREEN_BRIGHTNESS));
+    ESP_ERROR_CHECK(power_screen_init(POWER_SCREEN_DEFAULT_PCT));
     ESP_ERROR_CHECK(audio_service_start());
     ESP_ERROR_CHECK(pet_service_start());
     ESP_ERROR_CHECK(input_touch_start(on_gesture));

@@ -5,6 +5,7 @@
 
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_pm.h"
 #include "esp_timer.h"
 #include "sdkconfig.h"
 #include "esp_lvgl_port.h"
@@ -20,6 +21,20 @@ static lv_display_t *s_disp;
 #ifdef CONFIG_PET_UI_STATS
 #define STATS_PERIOD_MS 5000
 static int64_t s_refr_start_us;
+static esp_pm_lock_handle_t s_render_lock;
+static bool s_render_locked;
+
+static void on_render_pm(lv_event_t *e)
+{
+    const bool start = lv_event_get_code(e) == LV_EVENT_REFR_START;
+    if (start && !s_render_locked) {
+        esp_pm_lock_acquire(s_render_lock);
+        s_render_locked = true;
+    } else if (!start && s_render_locked) {
+        esp_pm_lock_release(s_render_lock);
+        s_render_locked = false;
+    }
+}
 static uint32_t s_frames;
 static int64_t s_sum_us, s_max_us;
 
@@ -98,6 +113,14 @@ esp_err_t ui_lvgl_init(void)
         return ESP_FAIL;
     }
     ESP_ERROR_CHECK(board_touch_chain_irq());   /* tap-to-wake keeps working while LVGL is paused */
+    /* CPU frequency scaling (main.c): full speed while LVGL renders a frame, so the face keeps
+     * its frame rate; the CPU idles at the low frequency in between. */
+    ESP_ERROR_CHECK(esp_pm_lock_create(ESP_PM_CPU_FREQ_MAX, 0, "lvgl_render", &s_render_lock));
+    if (lvgl_port_lock(0)) {
+        lv_display_add_event_cb(s_disp, on_render_pm, LV_EVENT_REFR_START, NULL);
+        lv_display_add_event_cb(s_disp, on_render_pm, LV_EVENT_REFR_READY, NULL);
+        lvgl_port_unlock();
+    }
 #ifdef CONFIG_PET_UI_STATS
     /* LVGL objects are touched here before any screen exists; the port task is not drawing yet. */
     if (lvgl_port_lock(0)) {

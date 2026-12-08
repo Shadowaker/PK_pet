@@ -1,5 +1,7 @@
 #pragma once
 
+#include <stdbool.h>
+
 /* The pet's face, drawn only from LVGL shapes (no bitmaps) so it scales and animates freely.
  * Pure LVGL: no ESP-IDF includes, so it also builds in ui_sim/ on the desktop.
  * Call from the LVGL task (or with the LVGL lock held). */
@@ -28,6 +30,10 @@ typedef enum {
 /* Seed for the idle randomness. The simulator uses a fixed seed (repeatable screenshots);
  * the firmware passes a hardware random number. Call before ui_face_create(). */
 void ui_face_seed(uint32_t seed);
+
+/* Slow = half the frame rate (screen dimmed, nobody looking closely): saves CPU time. The
+ * animations are time-based, so they keep their speed and just get fewer frames. */
+void ui_face_set_slow(bool slow);
 
 /* Build the face on `parent` (normally the active screen, 240x240) in NEUTRAL and start the
  * idle animations (blinks, looking around, breathing). */

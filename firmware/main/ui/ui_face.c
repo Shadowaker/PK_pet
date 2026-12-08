@@ -32,6 +32,7 @@
 
 /* ------------------------------------------------------------------ animation tuning */
 #define FRAME_MS          33           /* ~30 fps */
+#define FRAME_SLOW_MS     66           /* ~15 fps while the screen is dimmed */
 #define BLEND_MS          300          /* expression change */
 #define BLINK_GAP_MIN_MS  2000
 #define BLINK_GAP_MAX_MS  6000
@@ -162,6 +163,7 @@ static struct {
 /* ------------------------------------------------------------------ helpers */
 
 static void ui_face_tick(lv_timer_t *timer);
+static lv_timer_t *s_frame_timer;
 static void on_touch(lv_event_t *e);
 
 void ui_face_seed(uint32_t seed)
@@ -486,8 +488,15 @@ void ui_face_create(lv_obj_t *parent)
     lv_obj_add_event_cb(parent, on_touch, LV_EVENT_PRESSING, NULL);
     lv_obj_add_event_cb(parent, on_touch, LV_EVENT_RELEASED, NULL);
     lv_obj_add_event_cb(parent, on_touch, LV_EVENT_PRESS_LOST, NULL);
-    lv_timer_create(ui_face_tick, FRAME_MS, NULL);
+    s_frame_timer = lv_timer_create(ui_face_tick, FRAME_MS, NULL);
     ui_face_tick(NULL);
+}
+
+void ui_face_set_slow(bool slow)
+{
+    if (s_frame_timer != NULL) {
+        lv_timer_set_period(s_frame_timer, slow ? FRAME_SLOW_MS : FRAME_MS);
+    }
 }
 
 /* ------------------------------------------------------------------ expression API */

@@ -14,8 +14,7 @@ static qmi8658_dev_t s_dev;
 static bool s_ready;
 static bool s_wom;
 
-/* --- Registers and values. WoM layout from the QMI8658C datasheet Rev 0.6 (QMI8658C.pdf in the
- *     project root): CAL1_L/H 0x0B/0x0C (Table 29), CTRL_CMD_WRITE_WOM_SETTING 0x08 (Table 30),
+/* --- Registers and values. WoM layout from the QMI8658C datasheet Rev 0.6 (docs/QMI8658C.pdf): CAL1_L/H 0x0B/0x0C (Table 29), CTRL_CMD_WRITE_WOM_SETTING 0x08 (Table 30),
  *     procedure sections 9.4/9.6.
  *     The CTRL9 handshake and the INT1 output enable do NOT follow that datasheet: on this board
  *     the chip never set STATUS1 bit 0 (CTRL9 timed out, 2026-12-08). They follow Waveshare's

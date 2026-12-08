@@ -5,7 +5,7 @@
 #include "sfx_synth.h"
 
 /* Plays sound effects one at a time from a small queue (task on core 1). Volume 0..100 is
- * kept in NVS ("audio"/"vol"). Needs board_audio_init() and nvs_flash_init(). */
+ * kept in NVS ("audio"/"vol2"); 100 % = 80 % of the codec volume (README "Power and battery"). Needs board_audio_init() and nvs_flash_init(). */
 esp_err_t audio_service_start(void);
 
 /* Queue a sound; never blocks (dropped when the queue is full or the volume is 0). Any task. */
