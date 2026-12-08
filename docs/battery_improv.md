@@ -62,6 +62,7 @@ The board does **not** sleep while any of these is true:
 | A button is pressed or still being decoded | Same as above |
 | A save to flash is pending | Saves happen 2 s after an important change |
 | A PC is connected over USB | See 3.4 |
+| The battery is charging | On USB power anyway; keeps the USB port reachable (see 3.4) |
 | A wake line is already active | Sleep would end immediately |
 
 **Wake sources:**
@@ -71,6 +72,7 @@ The board does **not** sleep while any of these is true:
 | Timer | – | Every 30 s (`SLEEP_MAX_MS`): pet time, battery check, attention calls, saving, one IMU reading |
 | Touch | GPIO48 (CST816 INT, active low) | Only after the screen went off by itself (not after a PWR press) |
 | Buttons BOOT / PLUS / PWR | GPIO0 / GPIO4 / GPIO5 (active low) | Always |
+| Charger | GPIO3 (CHARGING, low while charging) | Always: a cable was plugged in |
 
 After a timer wake the board does its work in a few milliseconds and goes back to sleep. A touch
 after an automatic screen-off turns the screen on. A button press is handled as before: PWR
@@ -126,6 +128,12 @@ A plain USB charger sends no packets, so the board still sleeps on a wall charge
 
 For testing, Kconfig `PET_SLEEP_ON_USB` lets it sleep anyway (the serial port then drops while
 asleep).
+
+**Plugging in while asleep (fixed 2026-12-08).** A sleeping board's USB pads are off, and its
+30 s timer wakes last only milliseconds, so a PC never saw it and it never noticed the PC. Now the
+charging line (GPIO3) is a wake source, and the board doesn't sleep while charging. Plugging in
+wakes it, and the PC finds the port. Remaining gap: with a **full** battery the charger signal is
+off, so a sleeping board plugged into a PC still needs a tap or a button press to show up.
 
 ### 3.5 Touch interrupt handling
 

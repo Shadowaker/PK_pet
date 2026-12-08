@@ -6,8 +6,8 @@
 
 /* Light sleep while the screen is off. The whole chip pauses (CPU, FreeRTOS ticks, peripherals
  * clocks); RAM, PSRAM and the esp_timer clock are kept, so time-based logic just sees time jump.
- * Wakes on the timer, a button (the button component's power-save wake pins), and optionally a
- * touch (CST816 INT, low).
+ * Wakes on the timer, a button (the button component's power-save wake pins), the charger
+ * starting (CHARGING line low), and optionally a touch (CST816 INT, low).
  * Call from one task only (the pet task). */
 
 typedef enum {
@@ -15,6 +15,7 @@ typedef enum {
     POWER_WAKE_TIMER,
     POWER_WAKE_TOUCH,
     POWER_WAKE_BUTTON,
+    POWER_WAKE_CHARGER,   /* charging started (cable plugged in) */
 } power_wake_t;
 
 /* Why the screen-off loop did not sleep (counted for the log, see power_sleep_note_blocked). */
@@ -26,6 +27,7 @@ typedef enum {
     POWER_BLOCK_SAVE,           /* a save is pending */
     POWER_BLOCK_USB,            /* PC on USB */
     POWER_BLOCK_NET,            /* clock sync over Wi-Fi running */
+    POWER_BLOCK_CHARGING,       /* on USB power: stay awake so a PC can find the serial port */
     POWER_BLOCK_LINE_TOUCH,     /* wake line already active: touch INT low */
     POWER_BLOCK_LINE_BUTTON,
     POWER_BLOCK_COUNT,

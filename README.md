@@ -104,7 +104,9 @@ scale and are ignored). The hardware test (`PET_HW_TEST`) still uses the full ba
   battery check and attention calls (~90 % or more of dark time asleep, measured 2026-12-08).
 - (Wi-Fi: see below, the radio is off anyway.)
 - IMU in low-power accelerometer mode (one reading per wake keeps "lying flat -> dozes off" working).
-- No light sleep while a PC is on USB (the ESP32-S3's USB serial port can't survive it).
+- No light sleep while a PC is on USB (the ESP32-S3's USB serial port can't survive it), nor
+  while charging. Plugging in a cable wakes the board (charging line, GPIO3), so a PC finds the
+  port within a second or two even if the board was asleep.
 
 ### Wi-Fi: clock syncs only
 The radio is off except for ~6 s sync sessions: at boot, daily at 04:00 (if that fails, once more

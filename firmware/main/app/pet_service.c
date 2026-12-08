@@ -1106,6 +1106,9 @@ static bool maybe_sleep(void)
     case POWER_WAKE_BUTTON:
         s_awake_until_us = after_us + (int64_t)WAKE_AWAKE_MS * 1000;
         break;
+    case POWER_WAKE_CHARGER:
+        ESP_LOGI(TAG, "charger connected: staying awake while charging");
+        break;
     }
     return true;
 }
