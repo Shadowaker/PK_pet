@@ -193,6 +193,11 @@ static void show_page(int p, bool animate)
 
 static void on_press(lv_event_t *e)
 {
+    /* Closing: the controls only shrink away (a spring-back would replace the close animation;
+     * the last control's one hides the panel - see ui_menu.c on_tile). */
+    if (!s_open) {
+        return;
+    }
     item_t *it = lv_event_get_user_data(e);
     if (lv_event_get_code(e) == LV_EVENT_PRESSED) {
         it->pressed = true;
@@ -237,7 +242,7 @@ static void on_gesture(lv_event_t *e)
 {
     (void)e;
     lv_indev_t *indev = lv_indev_active();
-    if (indev == NULL || !lv_obj_is_hidden(s_confirm)) {
+    if (indev == NULL || !s_open || !lv_obj_is_hidden(s_confirm)) {   /* closing: no page switch */
         return;
     }
     const lv_dir_t dir = lv_indev_get_gesture_dir(indev);

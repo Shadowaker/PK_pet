@@ -271,6 +271,12 @@ static void closed_done(lv_anim_t *a)
 
 static void on_tile(lv_event_t *e)
 {
+    /* Closing: the tiles only shrink away. A spring-back here would replace the close animation
+     * of that tile, and the last tile's one hides the panel: after a swipe-down that started on
+     * it, LVGL sends PRESS_LOST on release and the menu stayed on screen, closed (2026-12-21). */
+    if (!s_open) {
+        return;
+    }
     tile_t *t = lv_event_get_user_data(e);
     const lv_event_code_t code = lv_event_get_code(e);
     if (code == LV_EVENT_PRESSED) {
@@ -292,7 +298,7 @@ static void on_gesture(lv_event_t *e)
 {
     (void)e;
     lv_indev_t *indev = lv_indev_active();
-    if (indev == NULL) {
+    if (indev == NULL || !s_open) {   /* no page switch while closing: it would stop the close */
         return;
     }
     const lv_dir_t dir = lv_indev_get_gesture_dir(indev);
