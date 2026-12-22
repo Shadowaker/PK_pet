@@ -45,6 +45,51 @@ idf.py -p /dev/ttyACM0 flash monitor
 ```
 If the board doesn't show up as a port: hold BOOT, plug in USB, release BOOT.
 
+The build signs the firmware and needs the signing key `keys/mochi_signing_key.pem` (see
+"Signing" below); without it the build stops. `idf.py flash` writes the app into the first slot
+(`ota_0`) and resets the update state, so the board starts the USB-flashed firmware.
+
+## Versions and releases
+
+> Status: being built (PLAN.md Phase 8b). The rules apply from version 0.9.0 on.
+
+### Versioning rules
+- The version lives in one file: `firmware/version.txt`. ESP-IDF builds it into the firmware; the board
+  shows it in the boot log and on the Settings "Updates" page.
+- Format `MAJOR.MINOR.PATCH`, first version `0.9.0`.
+  - **PATCH** (0.9.0 → 0.9.1): fixes and tuning.
+  - **MINOR** (0.9.3 → 0.10.0, PATCH back to 0): new features or behaviour (a game, evolution, voice…).
+  - **MAJOR**: `1.0.0` when the owner decides Mochi is finished; after that, for big changes.
+- The board installs an update only if it is **strictly newer** than what it runs. It never goes back to
+  an older version by itself; USB flashing installs any version.
+- A release that can't be installed over the air (new partition table or bootloader) says so in its
+  `version.json` (`"usb_only": true`). The board then only shows that it exists ("needs USB").
+- A published version is never changed: no re-used or moved tags, no replaced files. A broken release
+  is fixed by a new PATCH release.
+- Builds flashed over USB between releases keep the current number; the build date on the Updates page
+  tells them apart. `version.txt` is raised in the commit that becomes the release.
+
+### Making a release (by hand on github.com)
+1. Set `firmware/version.txt` to the new version, commit and push.
+2. Build on the PC that has the signing key: `idf.py build` signs the firmware. A helper that checks
+   the build and writes `monster_pet.bin` + `version.json` into `release/vX.Y.Z/` comes with Phase 8b step 3.
+3. On github.com: Releases → Draft a new release → tag `vX.Y.Z` (new tag on `main`), title `vX.Y.Z`,
+   short notes, attach `monster_pet.bin` and `version.json`, keep "Set as the latest release" ticked,
+   Publish. Not a draft or pre-release: the board only looks at the latest release.
+4. The board finds it at its next check (start-up, the 04:00 clock sync, or "Check for update"). Mochi
+   reminds you every hour until it is installed.
+
+### Signing
+- One RSA-3072 key, `keys/mochi_signing_key.pem`. It is git-ignored and lives only on the owner's PC;
+  keep an offline backup (password manager or USB stick).
+- Every build is signed with it. The board installs an update only if it is signed with the same key
+  as the firmware it is running; anything else is rejected and the current firmware keeps running.
+- No eFuses are burned, so USB flashing always works. If the key is lost: make a new one, flash once
+  over USB, carry on.
+- Building from a clone without the key: make your own
+  (`espsecure.py generate_signing_key --version 2 --scheme rsa3072 keys/mochi_signing_key.pem`).
+  A board flashed with it accepts only releases signed with that key.
+
 ## Desktop UI simulator (`ui_sim/`)
 
 Builds the firmware's LVGL UI (`firmware/main/ui/`) for the PC, using the same LVGL sources

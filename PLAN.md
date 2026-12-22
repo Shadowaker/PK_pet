@@ -65,7 +65,7 @@ monster-pet/
 ├── firmware/                 # ESP-IDF project
 │   ├── CMakeLists.txt
 │   ├── sdkconfig.defaults    # PSRAM octal 80 MHz, 16 MB flash, CPU 240 MHz, LVGL options
-│   ├── partitions.csv        # factory app + nvs + storage (spiffs/littlefs for assets)
+│   ├── partitions.csv        # nvs + two OTA app slots + otadata + storage (littlefs for assets)
 │   └── main/
 │       ├── main.c            # init order and task startup only
 │       ├── board/            # BSP: pins, bus init, one file per peripheral
@@ -231,11 +231,36 @@ Server side (`server/`, Python, runs on the owner's PC or a small home server):
 
 **Demo:** runs for hours on a battery (once one is attached).
 
+### Phase 8b — Over-the-air updates (owner, 2026-12-21; pulled forward from Phase 9)
+Decisions: firmware comes from GitHub Releases of the public repo `Shadowaker/PK_pet`; the owner makes
+releases by hand on github.com (no CLI). The board checks at start-up, at the daily 04:00 clock sync and on
+"Check for update", and installs only when the owner taps Install. While an update waits, Mochi reminds
+every hour (not at night, in a game or a menu; with the screen off, at the next screen-on). Firmware is
+signed (RSA-3072, key git-ignored, no eFuses). Versioning rules: README "Versions and releases"; first
+version 0.9.0.
+- [x] Step 1 (the last USB flash): partition table with two 4 MB app slots + otadata (`nvs` and `phy_init`
+      unchanged, so the pet and Wi-Fi survive; the unused `storage` shrinks), bootloader with app rollback,
+      signing on (key made first), `firmware/version.txt` = 0.9.0. A new firmware marks itself valid only
+      after ~30 s of running (screen, touch, pet task); a crash or reset before that = back to the old one.
+      Flashed 2026-12-22: boots 0.9.0 from `ota_0`, same pet, Wi-Fi network kept, 0 boot errors. A USB
+      flash is marked valid by the bootloader at once; the 30 s trial only applies to firmware installed
+      over the air, so it gets tested in Step 3.
+- [ ] Step 2: updater (`net/net_ota.c`): `version.json` from `releases/latest/download/`, version compare,
+      `monster_pet.bin` over HTTPS (ESP-IDF certificate bundle, TLS buffers in PSRAM), progress, restart.
+      Only with battery ≥ 30 % or charging; pet saved first; no light sleep meanwhile; `usb_only` → "needs USB".
+      Settings page 4 "Updates": version + build date, last check, status, Check / Install button;
+      "Updating…" screen with a progress bar (checked in ui_sim first). Hourly reminder.
+- [ ] Step 3: `tools/make_release.py` (build, verify the signature, check the version, write
+      `release/vX.Y.Z/` with `monster_pet.bin` + `version.json`). First real update: the owner publishes
+      0.9.1 and the board installs it. Rollback test: a build that crashes at start-up goes back by itself.
+
+**Demo:** publish a release on GitHub, tap "Check for update" on Mochi, and it updates itself.
+
 ### Phase 9 — Polish and growth (open-ended)
 - [ ] Evolution: the adult form depends on how it was raised (well cared for, spoiled, neglected).
 - [ ] Bitmap sprite sets per life stage, loaded from the TF card.
 - [ ] More mini-games, achievements, birthday celebration.
-- [ ] Optional: OTA updates; a 3D-printed case or ears.
+- [ ] Optional: a 3D-printed case or ears. (OTA updates moved to Phase 8b.)
 
 ---
 

@@ -11,6 +11,10 @@ firmware/sdkconfig
 # Secrets
 server/.env
 .env
+keys/
+
+# Release files prepared for GitHub (uploaded by hand)
+release/
 
 # Python
 __pycache__/

@@ -15,6 +15,7 @@
 #include "ui_settings.h"
 #include "net_time.h"
 #include "net_wifi.h"
+#include "ota_boot.h"
 #include "ui_menu.h"
 #include "ui_stats.h"
 #include "ui_toast.h"
@@ -1193,6 +1194,7 @@ static void pet_task(void *arg)
             handle(q.ev, q.arg);
         }
         tick(); /* cheap: pet time only moves in whole seconds, minutes inside pet_update */
+        ota_boot_tick();   /* a new firmware on trial confirms itself after 30 s of this loop */
         const int64_t now_us = esp_timer_get_time();
         static int64_t last_settings_us;
         if (now_us - last_settings_us >= 5000000) {

@@ -70,7 +70,7 @@ From `firmware/main/board/board_pins.h` (sources cited there).
 | Framework | **ESP-IDF v5.5.1** (the version Waveshare's examples use) |
 | Target | `idf.py set-target esp32s3` |
 | Graphics | LVGL 9 via `espressif/esp_lvgl_port` |
-| Flash layout | `firmware/partitions.csv`: nvs, phy_init, factory app (6 MB), storage (8 MB) |
+| Flash layout | `firmware/partitions.csv`: nvs, phy_init (both unchanged since Phase 1), ota_0 + ota_1 app slots (4 MB each), otadata, storage (~7.9 MB). Since 2026-12-21 (Phase 8b) |
 
 A full backup of the board's original flash is in `backup/` (made in Phase 0, before anything was flashed).
 

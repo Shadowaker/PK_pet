@@ -48,3 +48,15 @@ CONFIG_HTTPD_MAX_REQ_HDR_LEN=1024
 
 # CPU frequency scaling 80-240 MHz (main.c esp_pm_configure; README "Power and battery")
 CONFIG_PM_ENABLE=y
+
+# Over-the-air updates (PLAN.md Phase 8b; README "Versions and releases"). Firmware version: version.txt.
+# Rollback: a new firmware runs "on trial" until ota/ota_boot.c confirms it; a reset before that
+# boots the previous one again.
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+# Signed firmware without hardware secure boot (no eFuses): an update must carry a signature from
+# the same RSA-3072 key as the running firmware. The key is git-ignored (keys/); path from firmware/.
+CONFIG_SECURE_SIGNED_APPS_NO_SECURE_BOOT=y
+CONFIG_SECURE_SIGNED_APPS_RSA_SCHEME=y
+CONFIG_SECURE_SIGNED_ON_UPDATE_NO_SECURE_BOOT=y
+CONFIG_SECURE_BOOT_BUILD_SIGNED_BINARIES=y
+CONFIG_SECURE_BOOT_SIGNING_KEY="../keys/mochi_signing_key.pem"

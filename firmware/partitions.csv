@@ -1,6 +1,11 @@
 # Name,   Type, SubType,  Offset,   Size
-# nvs/phy_init/factory follow Waveshare 01_factory/partitions.csv; storage holds assets (Phase 5+).
+# nvs/phy_init follow Waveshare 01_factory/partitions.csv and must never move: the saved pet and the
+# Wi-Fi network live in nvs. Two app slots for over-the-air updates (PLAN.md Phase 8b, 2026-12-21):
+# ota_0 starts where the old factory app was. otadata can't go before the apps without shrinking
+# nvs, so it follows them. storage (unused so far) takes the rest of the 16 MB flash.
 nvs,      data, nvs,      0x9000,   0x6000,
 phy_init, data, phy,      0xf000,   0x1000,
-factory,  app,  factory,  0x10000,  6M,
-storage,  data, littlefs, ,         8M,
+ota_0,    app,  ota_0,    0x10000,  0x400000,
+ota_1,    app,  ota_1,    0x410000, 0x400000,
+otadata,  data, ota,      0x810000, 0x2000,
+storage,  data, littlefs, 0x812000, 0x7EE000,

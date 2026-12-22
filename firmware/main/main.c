@@ -23,6 +23,7 @@
 #include "net_time.h"
 #include "net_wifi.h"
 #include "motion_cal_run.h"
+#include "ota_boot.h"
 #include "motion_store.h"
 #include "pet_service.h"
 #include "power_screen.h"
@@ -217,5 +218,6 @@ void app_main(void)
     }
     ESP_ERROR_CHECK(board_buttons_init(on_button, NULL));
     ESP_ERROR_CHECK(power_sleep_init());   /* after the buttons: their pins are wake sources */
+    ota_boot_init();   /* last: a new firmware on trial counts only once everything started */
     ESP_LOGI(TAG, "pet running");
 }
