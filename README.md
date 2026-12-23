@@ -212,3 +212,25 @@ No retrying in between. Each sync logs the clock drift. Details: `docs/battery_i
   `idf.py monitor --no-reset` reads the log without resetting.
 - Kconfig (Monster Pet menu): `PET_SLEEP_ON_USB` (sleep even with a PC attached; the serial port
   drops), `PET_SLEEP_DEBUG` (stay up 3 s after every wake and log it).
+
+## License
+
+Copyright (C) 2026 Shadowaker
+
+Monster Pet is free software: you can redistribute it and/or modify it under the terms of the
+GNU General Public License as published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version. It is distributed in the hope that it will be
+useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+FOR A PARTICULAR PURPOSE. The full text is in [`LICENSE`](LICENSE).
+
+The license covers what is in this repository, except `firmware/components/dns_server/`:
+Espressif's example code, `Unlicense OR CC0-1.0` (file headers).
+
+Not in this repository, so not covered by it; each keeps its own license:
+- ESP-IDF (installed separately, see "Toolchain"), including its Wi-Fi and radio drivers, which
+  Espressif ships as binary libraries: Apache-2.0.
+- The components ESP-IDF downloads at build time (`firmware/managed_components/`, git-ignored):
+  Apache-2.0 (Espressif's and Waveshare's components) and MIT (LVGL).
+
+The release firmware (`monster_pet.bin`) is built from all of these together; Apache-2.0 and MIT
+code may be combined with GPLv3 code.

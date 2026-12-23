@@ -225,7 +225,8 @@ used as the low-power accelerometer mode.
 
 ### 5.2 Datasheet vs. Waveshare's library (important finding)
 
-The WoM setup follows the **QMI8658C datasheet Rev 0.6** (`docs/QMI8658C.pdf`):
+The WoM setup follows the **QMI8658C datasheet Rev 0.6** (QST's PDF, linked as `QMI8658C.pdf` from
+Waveshare's wiki page for this board; not kept in the repository):
 
 - **Pins:** package pin 4 = INT1 (section 1.5), wired to GPIO6 on this board.
 - **Procedure (section 9.4, Fig. 10):**
