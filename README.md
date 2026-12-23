@@ -51,8 +51,8 @@ The build signs the firmware and needs the signing key `keys/mochi_signing_key.p
 
 ## Versions and releases
 
-> Status: being built (PLAN.md Phase 8b; step 2, the updater, is in the firmware but not yet tried
-> with a real release). The rules apply from version 0.9.0 on.
+> Status: being built (PLAN.md Phase 8b; the updater is on the board, the first over-the-air
+> update, 0.9.1, is next). The rules apply from version 0.9.0 on.
 
 ### Versioning rules
 - The version lives in one file: `firmware/version.txt`. ESP-IDF builds it into the firmware; the board
@@ -72,13 +72,23 @@ The build signs the firmware and needs the signing key `keys/mochi_signing_key.p
 
 ### Making a release (by hand on github.com)
 1. Set `firmware/version.txt` to the new version, commit and push.
-2. Build on the PC that has the signing key: `idf.py build` signs the firmware. A helper that checks
-   the build and writes `monster_pet.bin` + `version.json` into `release/vX.Y.Z/` comes with Phase 8b step 3.
+2. On the PC that has the signing key, in an ESP-IDF shell:
+   ```
+   python3 tools/make_release.py --notes "Fixes the stuck menu"
+   ```
+   It builds the firmware, checks it and writes `monster_pet.bin` + `version.json` into
+   `release/vX.Y.Z/` (git-ignored). It stops if `firmware/` has uncommitted changes, if the version
+   isn't newer than the latest release or its tag already exists on GitHub, if a test mode
+   (`PET_HW_TEST`, `PET_IMU_CAL`, …) is on, if the image doesn't carry the version, or if the
+   signature isn't from the key the boards trust. `--check` runs every check and writes nothing;
+   `--usb-only` marks a release with a new partition table or bootloader.
    `version.json` looks like this (`usb_only` and `notes` may be left out; other keys are ignored):
    ```json
    { "version": "0.9.1", "usb_only": false, "notes": "Fixes the stuck menu" }
    ```
-   `notes` is one short line in English; Mochi shows it on the Updates page.
+   `notes` is one short line, plain ASCII (Mochi's font has nothing else), about 50 characters at
+   most to fit on the Updates page (`ui_sim/build/ui_sim --settings --page 3 --upd install --notes "…"`
+   shows how it looks).
 3. On github.com: Releases → Draft a new release → tag `vX.Y.Z` (new tag on `main`), title `vX.Y.Z`,
    short notes, attach `monster_pet.bin` and `version.json`, keep "Set as the latest release" ticked,
    Publish. Not a draft or pre-release: the board only looks at the latest release.

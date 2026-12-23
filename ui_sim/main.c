@@ -10,6 +10,7 @@
  *   --menu / --stats   open the action menu / the stats panel (sample data)
  *   --page N       settings page 0..3 (with --settings) or menu page 0..1 (with --menu)
  *   --upd MODE     Updates page sample: uptodate (default), checking, install, usb, failed, never
+ *   --notes TEXT   release notes for --upd install, laid out as on the board (pet_service.c)
  *   --update P[,ok|,fail]   the "Updating..." screen at P % (-1 = still connecting), or its result
  *   --care P,M     P poops (0..3) and need tags M (1 sick 2 hungry 4 tired 8 dirty 16 bored)
  *   --drag X0,Y0,X1,Y1,MS   a finger drag from 300 ms on (headless only)
@@ -57,6 +58,7 @@ static int s_batt = -1;
 static bool s_batt_chg;
 static int s_game_ms = -1;
 static const char *s_upd = "uptodate";
+static const char *s_notes = "Fixes the stuck menu after a swipe";
 static int s_update_pct = -2;             /* -2 = no updating screen */
 static int s_update_result;               /* 0 none, 1 ok, -1 failed */
 static snack_game_t s_game;
@@ -146,7 +148,9 @@ static void face_start(void)
             d.update_button = UI_UPD_BUSY;
             d.update_button_text = "Checking...";
         } else if (strcmp(s_upd, "install") == 0) {
-            d.update = "0.9.1 is ready!\nFixes the stuck menu after a swipe";
+            static char status[120];   /* the same text as pet_service.c builds for NET_OTA_AVAILABLE */
+            snprintf(status, sizeof(status), "%s is ready!%s%s", "0.9.1", s_notes[0] != '\0' ? "\n" : "", s_notes);
+            d.update = status;
             d.update_button = UI_UPD_INSTALL;
             d.update_button_text = "Install 0.9.1";
         } else if (strcmp(s_upd, "usb") == 0) {
@@ -335,6 +339,8 @@ int main(int argc, char **argv)
             }
         } else if (strcmp(argv[i], "--upd") == 0 && i + 1 < argc) {
             s_upd = argv[++i];
+        } else if (strcmp(argv[i], "--notes") == 0 && i + 1 < argc) {
+            s_notes = argv[++i];
         } else if (strcmp(argv[i], "--update") == 0 && i + 1 < argc) {
             s_update_pct = atoi(argv[++i]);
             s_update_result = strstr(argv[i], ",ok") != NULL ? 1 : strstr(argv[i], ",fail") != NULL ? -1 : 0;
@@ -349,7 +355,7 @@ int main(int argc, char **argv)
         } else if (strcmp(argv[i], "--demo") == 0) {
             s_demo = true;
         } else {
-            fprintf(stderr, "usage: %s [--screenshot out.png] [--ms N] [--every N] [--expr NAME] [--demo] [--touch X,Y] [--toast TEXT] [--egg P] [--menu] [--stats] [--game MS] [--settings] [--setup] [--batt P[,c]] [--page N] [--upd MODE] [--update P[,ok|,fail]] [--drag X0,Y0,X1,Y1,MS] [--care POOPS,MASK]\n", argv[0]);
+            fprintf(stderr, "usage: %s [--screenshot out.png] [--ms N] [--every N] [--expr NAME] [--demo] [--touch X,Y] [--toast TEXT] [--egg P] [--menu] [--stats] [--game MS] [--settings] [--setup] [--batt P[,c]] [--page N] [--upd MODE] [--notes TEXT] [--update P[,ok|,fail]] [--drag X0,Y0,X1,Y1,MS] [--care POOPS,MASK]\n", argv[0]);
             return 2;
         }
     }

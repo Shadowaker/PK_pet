@@ -75,6 +75,7 @@ monster-pet/
 │       ├── audio/            # playback, SFX, mic capture
 │       ├── net/              # Wi-Fi provisioning, SNTP, voice websocket client
 │       └── power/            # sleep modes, battery monitoring
+├── tools/                    # make_release.py: builds, checks and prepares a GitHub release
 ├── ui_sim/                   # SDL build of firmware/main/ui + pet for the desktop
 ├── sim/                      # Python pet-logic simulator
 ├── server/                   # Python voice backend
@@ -255,6 +256,8 @@ version 0.9.0.
 - [ ] Step 3: `tools/make_release.py` (build, verify the signature, check the version, write
       `release/vX.Y.Z/` with `monster_pet.bin` + `version.json`). First real update: the owner publishes
       0.9.1 and the board installs it. Rollback test: a build that crashes at start-up goes back by itself.
+      2026-12-23: `make_release.py` written; every stop tested (tampered image, wrong version, project
+      or chip, another key, test-mode build, bad notes, uncommitted changes); `version.txt` = 0.9.1.
 
 **Demo:** publish a release on GitHub, tap "Check for update" on Mochi, and it updates itself.
 
