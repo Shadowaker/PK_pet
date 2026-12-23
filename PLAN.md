@@ -258,6 +258,8 @@ version 0.9.0.
       0.9.1 and the board installs it. Rollback test: a build that crashes at start-up goes back by itself.
       2026-12-23: `make_release.py` written; every stop tested (tampered image, wrong version, project
       or chip, another key, test-mode build, bad notes, uncommitted changes); `version.txt` = 0.9.1.
+      2026-12-23: first real update done: v0.9.1 published, installed from the Updates page, confirmed
+      itself after the 30 s trial, next check "up to date". Rollback test postponed (owner): still open.
 
 **Demo:** publish a release on GitHub, tap "Check for update" on Mochi, and it updates itself.
 

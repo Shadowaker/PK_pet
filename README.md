@@ -51,8 +51,8 @@ The build signs the firmware and needs the signing key `keys/mochi_signing_key.p
 
 ## Versions and releases
 
-> Status: being built (PLAN.md Phase 8b; the updater is on the board, the first over-the-air
-> update, 0.9.1, is next). The rules apply from version 0.9.0 on.
+> Status: working. 0.9.1 was the first over-the-air update (2026-12-23); the rollback test
+> (PLAN.md Phase 8b step 3) is still to do. The rules apply from version 0.9.0 on.
 
 ### Versioning rules
 - The version lives in one file: `firmware/version.txt`. ESP-IDF builds it into the firmware; the board
