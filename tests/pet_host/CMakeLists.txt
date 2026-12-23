@@ -1,4 +1,4 @@
-# Host unit tests for the pure-C modules: firmware/main/pet and firmware/main/input/gesture.
+# Host unit tests for the pure-C modules: firmware/main/pet, input/gesture, input/motion*, game, audio/sfx_synth, ota/ota_version.
 #   cmake -S tests/pet_host -B tests/pet_host/build -G Ninja && cmake --build tests/pet_host/build
 #   tests/pet_host/build/pet_tests
 cmake_minimum_required(VERSION 3.16)
@@ -69,3 +69,12 @@ add_executable(sfx_export sfx_export.c ${AUDIO_DIR}/sfx_synth.c)
 target_include_directories(sfx_export PRIVATE ${AUDIO_DIR})
 target_link_libraries(sfx_export PRIVATE m)
 set_source_files_properties(${AUDIO_DIR}/sfx_synth.c PROPERTIES COMPILE_OPTIONS "-Werror;-Wall;-Wextra;-Wfloat-conversion")
+
+# OTA versions and the release manifest (firmware/main/ota/ota_version.c); cJSON from ESP-IDF's copy
+set(OTA_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../firmware/main/ota)
+set(CJSON_DIR ${IDF_DIR}/components/json/cJSON)
+add_executable(ota_version_tests test_ota_version.c ${OTA_DIR}/ota_version.c ${CJSON_DIR}/cJSON.c ${UNITY_DIR}/unity.c)
+target_include_directories(ota_version_tests PRIVATE ${UNITY_DIR} ${OTA_DIR} ${CJSON_DIR})
+target_link_libraries(ota_version_tests PRIVATE m)
+target_compile_options(ota_version_tests PRIVATE -Wall -Wextra)
+set_source_files_properties(${OTA_DIR}/ota_version.c PROPERTIES COMPILE_OPTIONS "-Werror;-Wall;-Wextra;-std=c11")

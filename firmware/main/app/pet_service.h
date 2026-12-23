@@ -37,6 +37,7 @@ typedef enum {
     PET_EV_LYING_FLAT,     /* board lay screen-up for a while: Mochi dozes off */
     PET_EV_GAME_REQUEST,   /* "Game" in the menu */
     PET_EV_GAME_OVER,      /* arg = score */
+    PET_EV_OTA,            /* arg = net_ota_state_t: an update check or install changed state */
     PET_EV_COUNT,
 } pet_event_t;
 

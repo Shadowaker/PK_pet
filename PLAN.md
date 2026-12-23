@@ -245,11 +245,13 @@ version 0.9.0.
       Flashed 2026-12-22: boots 0.9.0 from `ota_0`, same pet, Wi-Fi network kept, 0 boot errors. A USB
       flash is marked valid by the bootloader at once; the 30 s trial only applies to firmware installed
       over the air, so it gets tested in Step 3.
-- [ ] Step 2: updater (`net/net_ota.c`): `version.json` from `releases/latest/download/`, version compare,
+- [x] Step 2: updater (`net/net_ota.c`): `version.json` from `releases/latest/download/`, version compare,
       `monster_pet.bin` over HTTPS (ESP-IDF certificate bundle, TLS buffers in PSRAM), progress, restart.
       Only with battery ≥ 30 % or charging; pet saved first; no light sleep meanwhile; `usb_only` → "needs USB".
       Settings page 4 "Updates": version + build date, last check, status, Check / Install button;
       "Updating…" screen with a progress bar (checked in ui_sim first). Hourly reminder.
+      Flashed 2026-12-23: the check reaches GitHub (HTTP 404, no release yet) and the Updates page says
+      "No release published yet". Install, progress screen and reminder get their first real run in Step 3.
 - [ ] Step 3: `tools/make_release.py` (build, verify the signature, check the version, write
       `release/vX.Y.Z/` with `monster_pet.bin` + `version.json`). First real update: the owner publishes
       0.9.1 and the board installs it. Rollback test: a build that crashes at start-up goes back by itself.

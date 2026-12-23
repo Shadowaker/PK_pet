@@ -15,18 +15,22 @@
 #include "ui_settings.h"
 #include "net_time.h"
 #include "net_wifi.h"
+#include "net_ota.h"
 #include "ota_boot.h"
 #include "ui_menu.h"
 #include "ui_stats.h"
 #include "ui_toast.h"
+#include "ui_update.h"
 
 #include <stdio.h>
 #include <string.h>
 #include <sys/time.h>
 #include <time.h>
 
+#include "esp_app_desc.h"
 #include "esp_log.h"
 #include "esp_lvgl_port.h"
+#include "esp_system.h"
 #include "esp_random.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -73,6 +77,14 @@ static const char *TAG = "pet";
 #define NVS_NAMESPACE    "pet"
 #define NVS_KEY          "state"
 #define TIME_VALID_AFTER 1735689600      /* 2025-01-01: anything earlier means "clock not set" */
+/* Updates (PLAN.md Phase 8b; owner decisions 2026-12-21) */
+#define REMIND_EVERY_MS  (60 * 60 * 1000) /* an update waits: Mochi reminds you hourly ... */
+#define REMIND_AFTER_ON_MS 3000          /* ... once the screen has been on this long */
+#define REMIND_TOAST_MS  4000
+#define UPDATE_MIN_BATT  30              /* install only with this much battery, or charging */
+#define UPDATE_FAIL_MS   5000            /* failed update: its screen, then back to the settings */
+#define UPDATE_DONE_MS   1500            /* "Done! Restarting..." before the restart */
+#define HELLO_AFTER_MS   5000            /* first start of an update: "Updated to x!" after this */
 
 typedef struct {
     pet_event_t ev;
@@ -80,6 +92,7 @@ typedef struct {
 } queued_t;
 
 static QueueHandle_t s_queue;
+static TaskHandle_t s_task;
 static pet_state_t s_pet;
 static int64_t s_last_tick_us;
 static int64_t s_dirty_since_us = -1;   /* -1 = nothing to save */
@@ -112,6 +125,13 @@ static int64_t s_last_batt_us, s_last_batt_nag_us;
 static int64_t s_last_call_us;
 static pet_mood_t s_last_call_mood = (pet_mood_t)-1;
 static int64_t s_attention_us;           /* last time the owner played with / cared for Mochi */
+static bool s_clock_done;                /* this Wi-Fi session set the clock */
+static bool s_check_wanted;              /* "Check for update" pressed: the page shows the progress */
+static bool s_installing;                /* "Updating..." screen up: input is ignored */
+static int64_t s_update_close_us;        /* failed update: back to the settings at this time (0 = no) */
+static int64_t s_last_remind_us;
+static int64_t s_screen_on_us;
+static bool s_hello_done;
 static int s_shown_poops = -1;
 static unsigned s_shown_needs;
 static int64_t s_pokes_us[POKE_ANNOYED];   /* times of the last pokes (ring) */
@@ -260,12 +280,17 @@ static void show_mood_if_changed(void)
     }
 }
 
-static void toast(const char *text)
+static void toast_ms(const char *text, uint32_t ms)
 {
     if (ui_lock("toast")) {
-        ui_toast_show(text, TOAST_MS);
+        ui_toast_show(text, ms);
         lvgl_port_unlock();
     }
+}
+
+static void toast(const char *text)
+{
+    toast_ms(text, TOAST_MS);
 }
 
 static void fill_stats(ui_stats_data_t *d)
@@ -402,9 +427,9 @@ static void log_stats(void)
              s_pet.poop_count, pet_mood_name(pet_mood(&s_pet, minute_of_day())));
     uint32_t sleeps, asleep_s;
     power_sleep_totals(&sleeps, &asleep_s);
-    ESP_LOGI(TAG, "power: up %lu s, light sleep %lu times, %lu s asleep, battery %d %%",
+    ESP_LOGI(TAG, "power: up %lu s, light sleep %lu times, %lu s asleep, battery %d %% | pet stack free %u B",
              (unsigned long)(esp_timer_get_time() / 1000000), (unsigned long)sleeps, (unsigned long)asleep_s,
-             s_batt_pct);
+             s_batt_pct, s_task != NULL ? (unsigned)uxTaskGetStackHighWaterMark(s_task) : 0);
 }
 
 static void do_action(pet_event_t ev)
@@ -510,6 +535,7 @@ static void screen_button(void)
         ESP_LOGI(TAG, "light sleep so far: %lu times, %lu s", (unsigned long)sleeps, (unsigned long)asleep_s);
         set_dimmed(false);                   /* full brightness and frame rate */
         s_activity_us = esp_timer_get_time();
+        s_screen_on_us = s_activity_us;
         audio_set_alerts_only(false);
         vTaskDelay(pdMS_TO_TICKS(WAKE_PAUSE_MS));
         s_dark = false;
@@ -531,6 +557,83 @@ static void screen_button(void)
 }
 
 /* ------------------------------------------------------------------ settings, Wi-Fi, clock */
+
+/* "today 14:32" / "Mon 14:32" when the clock was set, else "12 min ago" from the uptime. */
+static void when_text(time_t t, int64_t t_us, char *buf, size_t len)
+{
+    time_t now;
+    if (t > 0 && clock_valid(&now)) {
+        struct tm a, b;
+        localtime_r(&t, &a);
+        localtime_r(&now, &b);
+        strftime(buf, len, a.tm_yday == b.tm_yday && a.tm_year == b.tm_year ? "today %H:%M" : "%a %H:%M", &a);
+        return;
+    }
+    const int min = (int)((esp_timer_get_time() - t_us) / 60000000);
+    if (min < 1) {
+        snprintf(buf, len, "just now");
+    } else if (min < 120) {
+        snprintf(buf, len, "%d min ago", min);
+    } else {
+        snprintf(buf, len, "%d h ago", min / 60);
+    }
+}
+
+/* The offered update is one that already failed to start here (and was rolled back). */
+static bool update_failed_before(const net_ota_status_t *st)
+{
+    return st->latest[0] != '\0' && strcmp(st->latest, ota_boot_rolled_back()) == 0;
+}
+
+/* Settings page 4 "Updates": status text and what the button does. */
+static void update_page(char *status, size_t n, ui_update_button_t *btn, char *btn_text, size_t bn)
+{
+    net_ota_status_t st;
+    net_ota_status(&st);
+    const net_state_t ns = net_wifi_state();
+    char when[24] = "";
+    if (st.checked_us > 0) {
+        when_text(st.checked, st.checked_us, when, sizeof(when));
+    }
+    *btn = UI_UPD_CHECK;
+    btn_text[0] = '\0';
+    if (st.state == NET_OTA_CHECKING || (s_check_wanted && (ns == NET_CONNECTING || ns == NET_CONNECTED))) {
+        snprintf(status, n, "%s", st.state == NET_OTA_CHECKING ? "Asking GitHub..." : "Connecting to Wi-Fi...");
+        *btn = UI_UPD_BUSY;
+        snprintf(btn_text, bn, "Checking...");
+    } else if (st.installable) {
+        *btn = UI_UPD_INSTALL;
+        if (update_failed_before(&st)) {
+            snprintf(status, n, "%s didn't start last time:\nMochi went back to %s", st.latest,
+                     esp_app_get_description()->version);
+            snprintf(btn_text, bn, "Try again");
+        } else if (st.state == NET_OTA_INSTALL_FAILED) {
+            snprintf(status, n, "%s is ready, but the last\ntry failed: %s", st.latest, st.error);
+            snprintf(btn_text, bn, "Try again");
+        } else {
+            snprintf(status, n, "%s is ready!%s%s", st.latest, st.notes[0] != '\0' ? "\n" : "", st.notes);
+            snprintf(btn_text, bn, "Install %s", st.latest);
+        }
+    } else {
+        switch (st.state) {
+        case NET_OTA_UP_TO_DATE:
+            snprintf(status, n, "Up to date\nchecked %s", when);
+            break;
+        case NET_OTA_NONE_PUBLISHED:
+            snprintf(status, n, "No release published yet\nchecked %s", when);
+            break;
+        case NET_OTA_USB_ONLY:
+            snprintf(status, n, "%s is out, but it needs\na USB cable to install", st.latest);
+            break;
+        case NET_OTA_CHECK_FAILED:
+            snprintf(status, n, "Couldn't check:\n%s", st.error);
+            break;
+        default:
+            snprintf(status, n, "%s", ns == NET_NOT_SET_UP ? "Set up Wi-Fi first\nto look for updates" : "Not checked yet");
+            break;
+        }
+    }
+}
 
 static void show_settings(void)
 {
@@ -569,10 +672,16 @@ static void show_settings(void)
         snprintf(clock, sizeof(clock), "--:--");
         snprintf(date, sizeof(date), "needs Wi-Fi to know the time");
     }
+    char upd[160], upd_btn[32];
+    ui_update_button_t upd_mode;
+    update_page(upd, sizeof(upd), &upd_mode, upd_btn, sizeof(upd_btn));
+    const esp_app_desc_t *app = esp_app_get_description();
     const ui_settings_data_t d = {
         .wifi = wifi, .clock = clock, .date = date, .zone = net_time_zone_label(net_time_zone_get()),
         .volume = audio_get_volume(), .brightness = power_screen_get_brightness(),
         .setup_mode = st == NET_SETUP_MODE, .setup_ssid = NET_SETUP_AP_SSID, .setup_ip = NET_SETUP_AP_IP,
+        .version = app->version, .built = app->date, .update = upd, .update_button = upd_mode,
+        .update_button_text = upd_btn,
     };
     if (ui_lock("settings")) {
         ui_menu_close();
@@ -605,6 +714,218 @@ static void new_egg(void)
     s_reaction_until_us = 0;
     s_shown_mood = (pet_mood_t)-1;
     show_mood_if_changed();
+}
+
+/* ------------------------------------------------------------------ updates */
+
+/* The Wi-Fi session can end once the clock is set and no update check or install runs. */
+static void end_session_if_done(void)
+{
+    if (net_wifi_state() == NET_CONNECTED && s_clock_done && !net_ota_busy() && !s_installing) {
+        net_wifi_sync_done();   /* -> NET_IDLE, radio off */
+    }
+}
+
+/* "Check for update": every Wi-Fi session checks, so start one (or ask in the running one). */
+static void update_check(void)
+{
+    const net_state_t ns = net_wifi_state();
+    if (ns == NET_NOT_SET_UP) {
+        toast("Set up Wi-Fi first");
+        return;
+    }
+    if (ns == NET_SETUP_MODE) {
+        return;
+    }
+    s_check_wanted = true;
+    if (ns == NET_CONNECTED) {
+        net_ota_check();
+    } else if (ns != NET_CONNECTING) {
+        net_wifi_sync();   /* -> NET_CONNECTED -> check */
+    }
+    show_settings();
+}
+
+static void update_failed(const char *why)
+{
+    char line[96];
+    snprintf(line, sizeof(line), "Sorry: %s.\nMochi keeps %s.", why, esp_app_get_description()->version);
+    ESP_LOGW(TAG, "update failed: %s", why);
+    if (ui_lock("update result")) {
+        ui_update_result(false, line);
+        ui_lock_release();
+    }
+    audio_play(SFX_WHINE);
+    s_update_close_us = esp_timer_get_time() + (int64_t)UPDATE_FAIL_MS * 1000;
+    net_wifi_sync_done();   /* ends the session if one runs: radio off */
+}
+
+/* Connected (or a check just ended in the session): download and install. */
+static void update_install_now(void)
+{
+    if (net_ota_busy()) {
+        return;   /* this session's check runs first; its end calls here again */
+    }
+    net_wifi_session_keep();   /* no 45 s limit for the download */
+    if (!net_ota_install()) {
+        update_failed("there is nothing to install");
+    }
+}
+
+/* "Install x.y.z": pet saved, the "Updating..." screen, then a Wi-Fi session for the download. */
+static void update_install(const net_ota_status_t *st)
+{
+    const net_state_t ns = net_wifi_state();
+    if (ns == NET_NOT_SET_UP || ns == NET_SETUP_MODE) {
+        toast("Set up Wi-Fi first");
+        return;
+    }
+    if (!s_charging && s_batt_pct >= 0 && s_batt_pct < UPDATE_MIN_BATT) {
+        toast("Charge me first (30 %)");
+        audio_play(SFX_WHINE);
+        return;
+    }
+    ESP_LOGI(TAG, "update to %s: pet saved first", st->latest);
+    save();
+    s_installing = true;
+    s_update_close_us = 0;
+    close_overlays();
+    if (ui_lock("update screen")) {
+        ui_update_show(esp_app_get_description()->version, st->latest);
+        ui_lock_release();
+    }
+    if (ns == NET_CONNECTED) {
+        update_install_now();
+    } else if (ns != NET_CONNECTING) {
+        net_wifi_sync();   /* -> NET_CONNECTED -> update_install_now() */
+    }
+}
+
+static void update_button(void)
+{
+    if (s_installing || net_ota_busy()) {
+        return;
+    }
+    net_ota_status_t st;
+    net_ota_status(&st);
+    if (st.installable) {
+        update_install(&st);
+    } else {
+        update_check();
+    }
+}
+
+/* A check or an install changed state (net_ota task, via the queue). */
+static void ota_event(net_ota_state_t st)
+{
+    switch (st) {
+    case NET_OTA_IDLE:
+    case NET_OTA_CHECKING:
+    case NET_OTA_INSTALLING:
+        break;
+    case NET_OTA_INSTALLED:
+        if (ui_lock("update result")) {
+            ui_update_result(true, "Done! Restarting...");
+            ui_lock_release();
+        }
+        audio_play(SFX_HAPPY);
+        save();
+        vTaskDelay(pdMS_TO_TICKS(UPDATE_DONE_MS));
+        ESP_LOGW(TAG, "restarting into the new firmware");
+        esp_restart();
+        break;
+    case NET_OTA_INSTALL_FAILED: {
+        net_ota_status_t s;
+        net_ota_status(&s);
+        update_failed(s.error);
+        break;
+    }
+    default:   /* a check ended */
+        s_check_wanted = false;
+        if (s_installing) {
+            update_install_now();   /* Install was pressed while this session's check ran */
+            break;
+        }
+        if (st == NET_OTA_AVAILABLE && settings_open()) {
+            s_last_remind_us = esp_timer_get_time();   /* seen on the Updates page: no reminder now */
+        }
+        end_session_if_done();
+        break;
+    }
+    if (settings_open()) {
+        show_settings();
+    }
+}
+
+/* Failed update screen: back to the settings after a while. Installing: the progress. */
+static void update_screen_tick(int64_t now_us)
+{
+    if (s_update_close_us != 0) {
+        if (now_us >= s_update_close_us) {
+            s_update_close_us = 0;
+            s_installing = false;
+            if (ui_lock("update close")) {
+                ui_update_hide();
+                ui_lock_release();
+            }
+            s_activity_us = now_us;
+            show_settings();   /* back on the Updates page, which says what happened */
+        }
+        return;
+    }
+    net_ota_status_t st;
+    net_ota_status(&st);
+    if (st.state != NET_OTA_INSTALLING) {
+        return;   /* still joining the Wi-Fi: the screen says so */
+    }
+    const char *line = st.progress < 0 ? "Connecting to GitHub..." : st.progress >= 99 ? "Checking the signature..."
+                                                                                     : "Downloading...";
+    if (ui_lock("update progress")) {
+        ui_update_progress(st.progress, line);
+        ui_lock_release();
+    }
+}
+
+/* An update waits: Mochi reminds you every hour (not at night, in a game or over a menu; with the
+ * screen off, soon after it comes on). Also says hello on the first start of an update. */
+static void update_reminder_tick(int64_t now_us)
+{
+    char buf[64];
+    if (!s_hello_done && now_us - s_boot_us >= (int64_t)HELLO_AFTER_MS * 1000) {
+        s_hello_done = true;
+        if (ota_boot_just_updated() && power_screen_is_on()) {
+            snprintf(buf, sizeof(buf), "Updated to %s!", esp_app_get_description()->version);
+            toast_ms(buf, REMIND_TOAST_MS);
+            audio_play(SFX_HAPPY);
+        }
+    }
+    if (s_installing || !power_screen_is_on() || s_dark || game_service_is_running() ||
+        now_us - s_screen_on_us < (int64_t)REMIND_AFTER_ON_MS * 1000 ||
+        (s_last_remind_us != 0 && now_us - s_last_remind_us < (int64_t)REMIND_EVERY_MS * 1000) ||
+        pet_is_night(minute_of_day())) {
+        return;
+    }
+    net_ota_status_t st;
+    net_ota_status(&st);
+    if (!st.installable || update_failed_before(&st)) {
+        return;
+    }
+    bool overlay = true;
+    if (ui_lock("reminder")) {
+        overlay = ui_menu_is_open() || ui_stats_is_open() || ui_settings_is_open();
+        ui_lock_release();
+    }
+    if (overlay) {
+        return;
+    }
+    s_last_remind_us = now_us;
+    ESP_LOGI(TAG, "reminder: update %s is waiting", st.latest);
+    snprintf(buf, sizeof(buf), "Update %s is ready!\nSettings > Updates", st.latest);
+    toast_ms(buf, REMIND_TOAST_MS);
+    audio_play(SFX_CHIRP);
+    if (s_pet.stage != PET_STAGE_EGG && !s_pet.is_asleep) {
+        react_for(UI_EXPR_SURPRISED, REMIND_TOAST_MS);
+    }
 }
 
 static void settings_action(int arg)
@@ -646,6 +967,9 @@ static void settings_action(int arg)
         show_settings();   /* the clock follows the new zone at once */
         break;
     }
+    case UI_SET_UPDATE:
+        update_button();
+        break;
     case UI_SET_CLOSE:
         if (net_wifi_state() == NET_SETUP_MODE) {
             net_wifi_setup_stop();  /* leaving the screen ends setup mode */
@@ -714,8 +1038,12 @@ static void game_over(int score)
 static void handle(pet_event_t ev, int arg)
 {
     ESP_LOGD(TAG, "event %d (arg %d)", (int)ev, arg);
+    if (s_installing && ev != PET_EV_NET_STATE && ev != PET_EV_TIME_SYNCED && ev != PET_EV_OTA) {
+        ESP_LOGI(TAG, "updating: event %d ignored", (int)ev);   /* nothing may interrupt it */
+        return;
+    }
     if (ev != PET_EV_NET_STATE && ev != PET_EV_TIME_SYNCED && ev != PET_EV_GAME_OVER &&
-        ev != PET_EV_LYING_FLAT && ev != PET_EV_BTN_PWR) {
+        ev != PET_EV_LYING_FLAT && ev != PET_EV_BTN_PWR && ev != PET_EV_OTA) {
         activity();               /* the owner did something */
     }
     switch (ev) {
@@ -754,13 +1082,27 @@ static void handle(pet_event_t ev, int arg)
         break;
     case PET_EV_NET_STATE:
         if (arg == NET_CONNECTED) {
-            net_time_sync_begin();     /* joined: ask the time server */
+            net_time_sync_begin();     /* joined: ask the time server ... */
+            if (s_installing) {
+                update_install_now();  /* ... and download the update */
+            } else {
+                net_ota_check();       /* ... and look for an update (every session) */
+            }
         } else if (arg == NET_IDLE || arg == NET_OFFLINE) {
             net_time_sync_end();       /* session over, radio off */
+            s_clock_done = false;
             if (s_sync_by_hand && settings_open()) {
                 toast(arg == NET_IDLE ? "Clock synced!" : "Can't reach Wi-Fi");
+            } else if (s_check_wanted && arg == NET_OFFLINE && settings_open()) {
+                toast("Can't reach Wi-Fi");   /* "Check for update" never got online */
             }
             s_sync_by_hand = false;
+            if (!net_ota_busy()) {
+                s_check_wanted = false;
+            }
+            if (s_installing && s_update_close_us == 0 && !net_ota_busy()) {
+                update_failed("can't reach the Wi-Fi");   /* the session ended before the download */
+            }
         }
         if (settings_open()) {
             show_settings();
@@ -769,7 +1111,11 @@ static void handle(pet_event_t ev, int arg)
     case PET_EV_TIME_SYNCED:
         clock_arrived();
         s_last_ok_epoch = time(NULL);
-        net_wifi_sync_done();          /* -> NET_IDLE, radio off */
+        s_clock_done = true;
+        end_session_if_done();         /* -> NET_IDLE, radio off (unless an update check runs) */
+        break;
+    case PET_EV_OTA:
+        ota_event((net_ota_state_t)arg);
         break;
     case PET_EV_TAP:
         if (!close_overlays()) {
@@ -857,7 +1203,7 @@ static void handle(pet_event_t ev, int arg)
  * mood, then every CALL_EVERY_MS while it lasts. Quiet at night (once the clock is known). */
 static void sounds_of_life(int64_t now_us)
 {
-    if (s_pet.stage == PET_STAGE_EGG || game_service_is_running()) {
+    if (s_pet.stage == PET_STAGE_EGG || game_service_is_running() || s_installing) {
         return;
     }
     const int mod = minute_of_day();
@@ -926,8 +1272,8 @@ static void power_tick(int64_t now_us)
     if (touched) {
         activity();
     }
-    if (game_service_is_running() || net_wifi_state() == NET_SETUP_MODE) {
-        s_activity_us = now_us;   /* never dim during a game or the Wi-Fi setup */
+    if (game_service_is_running() || net_wifi_state() == NET_SETUP_MODE || s_installing) {
+        s_activity_us = now_us;   /* never dim during a game, the Wi-Fi setup or an update */
         return;
     }
     const int64_t idle_ms = (now_us - s_activity_us) / 1000;
@@ -994,7 +1340,7 @@ static void battery_tick(int64_t now_us)
         (s_last_batt_nag_us == 0 || now_us - s_last_batt_nag_us >= (int64_t)BATT_NAG_MS * 1000)) {
         s_last_batt_nag_us = now_us;
         ESP_LOGW(TAG, "battery low");
-        if (power_screen_is_on()) {
+        if (power_screen_is_on() && !s_installing) {
             react_for(UI_EXPR_SLEEPY, 4000);
             toast("Battery low... charge me!");
         }
@@ -1057,8 +1403,8 @@ static bool maybe_sleep(void)
         block = POWER_BLOCK_BUTTONS;
     } else if (s_dirty_since_us >= 0) {
         block = POWER_BLOCK_SAVE;   /* a save waits SAVE_DELAY_MS: let it happen first */
-    } else if (net_wifi_busy()) {
-        block = POWER_BLOCK_NET;    /* a clock sync is running (~5-10 s) */
+    } else if (net_wifi_busy() || net_ota_busy()) {
+        block = POWER_BLOCK_NET;    /* a clock sync / update check is running (~5-10 s) */
     }
     if (block != POWER_BLOCK_COUNT) {
         power_sleep_note_blocked(block);
@@ -1189,13 +1535,19 @@ static void pet_task(void *arg)
         queued_t q;
         /* Wake for events, and often enough for reactions/saves; pet time advances in tick().
          * Screen off: shorter waits, and none right after a light sleep (back to sleep quickly). */
-        const TickType_t wait = power_screen_is_on() ? pdMS_TO_TICKS(500) : (slept ? 0 : pdMS_TO_TICKS(100));
+        const TickType_t wait = s_installing          ? pdMS_TO_TICKS(200)   /* progress bar */
+                              : power_screen_is_on() ? pdMS_TO_TICKS(500)
+                              : (slept ? 0 : pdMS_TO_TICKS(100));
         if (xQueueReceive(s_queue, &q, wait) == pdTRUE) {
             handle(q.ev, q.arg);
         }
         tick(); /* cheap: pet time only moves in whole seconds, minutes inside pet_update */
         ota_boot_tick();   /* a new firmware on trial confirms itself after 30 s of this loop */
         const int64_t now_us = esp_timer_get_time();
+        if (s_installing) {
+            update_screen_tick(now_us);
+        }
+        update_reminder_tick(now_us);
         static int64_t last_settings_us;
         if (now_us - last_settings_us >= 5000000) {
             last_settings_us = now_us;
@@ -1237,6 +1589,7 @@ esp_err_t pet_service_start(void)
     s_boot_us = esp_timer_get_time();
     s_activity_us = s_boot_us;
     s_attention_us = s_boot_us;
+    s_screen_on_us = s_boot_us;
     if (load()) {
         ESP_LOGI(TAG, "loaded %s from flash", s_pet.name);
         time_t now;
@@ -1269,11 +1622,13 @@ esp_err_t pet_service_start(void)
         ui_stats_create(NULL);
         ui_settings_create(on_settings);
         ui_status_create();
+        ui_update_create();
         lvgl_port_unlock();
     }
     log_stats();
     /* Core 1: game logic off the UI core (PLAN.md architecture rules). */
-    if (xTaskCreatePinnedToCore(pet_task, "pet", 4096, NULL, 4, NULL, 1) != pdPASS) {
+    /* 6 kB: the settings refresh builds its texts on this stack (free space: per-minute log) */
+    if (xTaskCreatePinnedToCore(pet_task, "pet", 6144, NULL, 4, &s_task, 1) != pdPASS) {
         return ESP_ERR_NO_MEM;
     }
     return ESP_OK;

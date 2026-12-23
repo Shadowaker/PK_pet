@@ -44,4 +44,13 @@ menu "Monster Pet"
             After each wake the board stays up 3 s (so the USB serial port can come back) and logs
             the wake cause, the sleep time the chip measured, and the uptime. Costs battery.
 
+    config PET_OTA_REPO_URL
+        string "GitHub repository for updates"
+        default "https://github.com/Shadowaker/PK_pet"
+        help
+            Over-the-air updates come from this repository's releases (README "Versions and
+            releases"): <url>/releases/latest/download/version.json says which version is the
+            newest, <url>/releases/download/v<version>/monster_pet.bin is the firmware. No slash
+            at the end. A fork that publishes its own releases puts its own URL here.
+
 endmenu

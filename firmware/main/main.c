@@ -22,6 +22,7 @@
 #include "input_touch.h"
 #include "net_time.h"
 #include "net_wifi.h"
+#include "net_ota.h"
 #include "motion_cal_run.h"
 #include "ota_boot.h"
 #include "motion_store.h"
@@ -125,6 +126,12 @@ static void on_time_synced(void)
     pet_service_post(PET_EV_TIME_SYNCED);
 }
 
+/* Update check / install state changes (OTA task) -> pet events */
+static void on_ota(net_ota_state_t st)
+{
+    pet_service_post_arg(PET_EV_OTA, (int)st);
+}
+
 static void nvs_init(void)
 {
     esp_err_t err = nvs_flash_init();
@@ -213,6 +220,7 @@ void app_main(void)
     }
     ESP_ERROR_CHECK(game_service_init());
     net_time_init(on_time_synced);      /* time zone before anything reads the clock */
+    net_ota_init(on_ota);               /* before Wi-Fi: every session checks for an update */
     if (net_wifi_start(on_net_state) != ESP_OK) {
         ESP_LOGE(TAG, "Wi-Fi start failed: running without network");
     }

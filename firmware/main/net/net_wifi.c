@@ -15,7 +15,7 @@
 static const char *TAG = "net_wifi";
 
 #define MAX_SCAN          16
-#define SESSION_MS        45000      /* one sync session: connect + clock, then the radio goes off */
+#define SESSION_MS        45000      /* one session: connect, clock + update check, then the radio goes off */
 #define RETRY_MS          3000       /* reconnect inside a session */
 #define SWITCH_DELAY_MS   2500       /* setup page -> saved network */
 
@@ -196,6 +196,14 @@ bool net_wifi_sync(void)
 void net_wifi_sync_done(void)
 {
     session_end(true);
+}
+
+void net_wifi_session_keep(void)
+{
+    if (s_session) {
+        esp_timer_stop(s_session_timer);
+        ESP_LOGI(TAG, "session kept open (update download)");
+    }
 }
 
 bool net_wifi_busy(void)

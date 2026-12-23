@@ -8,7 +8,9 @@
  *   --toast TEXT   show a toast message (\n = new line)
  *   --egg P        egg hatching progress 0..1 (with --expr EGG)
  *   --menu / --stats   open the action menu / the stats panel (sample data)
- *   --page N       settings page 0..2 (with --settings) or menu page 0..1 (with --menu)
+ *   --page N       settings page 0..3 (with --settings) or menu page 0..1 (with --menu)
+ *   --upd MODE     Updates page sample: uptodate (default), checking, install, usb, failed, never
+ *   --update P[,ok|,fail]   the "Updating..." screen at P % (-1 = still connecting), or its result
  *   --care P,M     P poops (0..3) and need tags M (1 sick 2 hungry 4 tired 8 dirty 16 bored)
  *   --drag X0,Y0,X1,Y1,MS   a finger drag from 300 ms on (headless only)
  *   --batt P[,c]   battery icon at P percent (",c" = charging)
@@ -31,6 +33,7 @@
 #include "ui_game.h"
 #include "ui_settings.h"
 #include "ui_status.h"
+#include "ui_update.h"
 
 #define SCREEN_W 240
 #define SCREEN_H 240
@@ -53,6 +56,9 @@ static bool s_menu, s_stats, s_settings, s_setup;
 static int s_batt = -1;
 static bool s_batt_chg;
 static int s_game_ms = -1;
+static const char *s_upd = "uptodate";
+static int s_update_pct = -2;             /* -2 = no updating screen */
+static int s_update_result;               /* 0 none, 1 ok, -1 failed */
 static snack_game_t s_game;
 
 /* Mini-game driven by a scripted tilt: sways left and right. */
@@ -128,9 +134,28 @@ static void face_start(void)
     }
     if (s_settings || s_setup) {
         ui_settings_create(NULL);
-        const ui_settings_data_t d = { "HomeNetwork - synced 04:12", "14:32", "Thu 4 Dec",
-                                       "Central Europe (Paris, Berlin, Rome, Madrid)", 60, 80, s_setup, "Mochi-Setup",
-                                       "192.168.4.1" };
+        ui_settings_data_t d = {
+            .wifi = "HomeNetwork - synced 04:12", .clock = "14:32", .date = "Thu 4 Dec",
+            .zone = "Central Europe (Paris, Berlin, Rome, Madrid)", .volume = 60, .brightness = 80,
+            .setup_mode = s_setup, .setup_ssid = "Mochi-Setup", .setup_ip = "192.168.4.1",
+            .version = "0.9.0", .built = "Dec 21 2026", .update = "Up to date\nchecked today 04:12",
+            .update_button = UI_UPD_CHECK,
+        };
+        if (strcmp(s_upd, "checking") == 0) {
+            d.update = "Asking GitHub...";
+            d.update_button = UI_UPD_BUSY;
+            d.update_button_text = "Checking...";
+        } else if (strcmp(s_upd, "install") == 0) {
+            d.update = "0.9.1 is ready!\nFixes the stuck menu after a swipe";
+            d.update_button = UI_UPD_INSTALL;
+            d.update_button_text = "Install 0.9.1";
+        } else if (strcmp(s_upd, "usb") == 0) {
+            d.update = "0.10.0 is out, but it needs\na USB cable to install";
+        } else if (strcmp(s_upd, "failed") == 0) {
+            d.update = "Couldn't check: can't reach\nthe Wi-Fi network";
+        } else if (strcmp(s_upd, "never") == 0) {
+            d.update = "Not checked yet";
+        }
         ui_settings_show(&d);
         if (s_page >= 0) {
             ui_settings_set_page(s_page);
@@ -139,6 +164,16 @@ static void face_start(void)
     if (s_stats) {
         const ui_stats_data_t d = { "Mochi", "BABY", "HUNGRY", 135, 21, 64, 55, 38, 92, 1, false, 76, true };
         ui_stats_show(&d);
+    }
+    if (s_update_pct > -2) {
+        ui_update_create();
+        ui_update_show("0.9.0", "0.9.1");
+        if (s_update_result != 0) {
+            ui_update_result(s_update_result > 0, s_update_result > 0 ? "Done! Restarting..."
+                                                                     : "The download stopped.\nMochi keeps 0.9.0.");
+        } else if (s_update_pct >= 0) {
+            ui_update_progress(s_update_pct, "Downloading...");
+        }
     }
     if (s_toast[0] != '\0') {
         ui_toast_show(s_toast, 60000);
@@ -298,6 +333,11 @@ int main(int argc, char **argv)
                 fprintf(stderr, "ui_sim: --drag wants X0,Y0,X1,Y1,MS\n");
                 return 2;
             }
+        } else if (strcmp(argv[i], "--upd") == 0 && i + 1 < argc) {
+            s_upd = argv[++i];
+        } else if (strcmp(argv[i], "--update") == 0 && i + 1 < argc) {
+            s_update_pct = atoi(argv[++i]);
+            s_update_result = strstr(argv[i], ",ok") != NULL ? 1 : strstr(argv[i], ",fail") != NULL ? -1 : 0;
         } else if (strcmp(argv[i], "--settings") == 0) {
             s_settings = true;
         } else if (strcmp(argv[i], "--setup") == 0) {
@@ -309,7 +349,7 @@ int main(int argc, char **argv)
         } else if (strcmp(argv[i], "--demo") == 0) {
             s_demo = true;
         } else {
-            fprintf(stderr, "usage: %s [--screenshot out.png] [--ms N] [--every N] [--expr NAME] [--demo] [--touch X,Y] [--toast TEXT] [--egg P] [--menu] [--stats] [--game MS] [--settings] [--setup] [--batt P[,c]] [--page N] [--drag X0,Y0,X1,Y1,MS] [--care POOPS,MASK]\n", argv[0]);
+            fprintf(stderr, "usage: %s [--screenshot out.png] [--ms N] [--every N] [--expr NAME] [--demo] [--touch X,Y] [--toast TEXT] [--egg P] [--menu] [--stats] [--game MS] [--settings] [--setup] [--batt P[,c]] [--page N] [--upd MODE] [--update P[,ok|,fail]] [--drag X0,Y0,X1,Y1,MS] [--care POOPS,MASK]\n", argv[0]);
             return 2;
         }
     }

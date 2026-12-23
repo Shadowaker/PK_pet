@@ -60,3 +60,6 @@ CONFIG_SECURE_SIGNED_APPS_RSA_SCHEME=y
 CONFIG_SECURE_SIGNED_ON_UPDATE_NO_SECURE_BOOT=y
 CONFIG_SECURE_BOOT_BUILD_SIGNED_BINARIES=y
 CONFIG_SECURE_BOOT_SIGNING_KEY="../keys/mochi_signing_key.pem"
+# Update downloads over HTTPS (net/net_ota.c): TLS buffers (~40 kB per connection) go to PSRAM,
+# internal RAM is short (~80 kB free). Certificates: ESP-IDF's bundle (default on).
+CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y

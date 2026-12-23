@@ -4,10 +4,11 @@
 #include <stddef.h>
 #include "esp_err.h"
 
-/* Wi-Fi, used only to set the clock (owner, 2026-12-08). The radio is off except for short sync
- * sessions: radio on, join the saved network (NVS "wifi": ssid/pass), the caller syncs the clock
- * when NET_CONNECTED arrives and calls net_wifi_sync_done(); after SESSION_MS without that, the
- * session ends as NET_OFFLINE. No retrying beyond the session: the caller schedules the next one.
+/* Wi-Fi, used only to set the clock (owner, 2026-12-08) and to look for updates (Phase 8b). The
+ * radio is off except for short sessions: radio on, join the saved network (NVS "wifi": ssid/pass),
+ * the caller syncs the clock and checks for an update when NET_CONNECTED arrives and calls
+ * net_wifi_sync_done(); after SESSION_MS without that, the session ends as NET_OFFLINE.
+ * No retrying beyond the session: the caller schedules the next one.
  * Setup mode opens the open network NET_SETUP_AP_SSID with a web page to enter the details.
  * The password is never logged. Needs nvs_flash_init(). */
 
@@ -31,7 +32,10 @@ void net_wifi_ssid(char *buf, size_t len);           /* saved network name ("" i
 
 /* Start a sync session; false if one runs, in setup mode, or no network is saved. */
 bool net_wifi_sync(void);
-void net_wifi_sync_done(void);                       /* clock synced: radio off */
+void net_wifi_sync_done(void);                       /* clock synced (and update check done): radio off */
+/* The running session has no time limit any more (an update download); it still ends with
+ * net_wifi_sync_done(). */
+void net_wifi_session_keep(void);
 bool net_wifi_busy(void);                            /* session or setup mode: radio on */
 
 esp_err_t net_wifi_setup_start(void);

@@ -51,7 +51,8 @@ The build signs the firmware and needs the signing key `keys/mochi_signing_key.p
 
 ## Versions and releases
 
-> Status: being built (PLAN.md Phase 8b). The rules apply from version 0.9.0 on.
+> Status: being built (PLAN.md Phase 8b; step 2, the updater, is in the firmware but not yet tried
+> with a real release). The rules apply from version 0.9.0 on.
 
 ### Versioning rules
 - The version lives in one file: `firmware/version.txt`. ESP-IDF builds it into the firmware; the board
@@ -73,11 +74,32 @@ The build signs the firmware and needs the signing key `keys/mochi_signing_key.p
 1. Set `firmware/version.txt` to the new version, commit and push.
 2. Build on the PC that has the signing key: `idf.py build` signs the firmware. A helper that checks
    the build and writes `monster_pet.bin` + `version.json` into `release/vX.Y.Z/` comes with Phase 8b step 3.
+   `version.json` looks like this (`usb_only` and `notes` may be left out; other keys are ignored):
+   ```json
+   { "version": "0.9.1", "usb_only": false, "notes": "Fixes the stuck menu" }
+   ```
+   `notes` is one short line in English; Mochi shows it on the Updates page.
 3. On github.com: Releases → Draft a new release → tag `vX.Y.Z` (new tag on `main`), title `vX.Y.Z`,
    short notes, attach `monster_pet.bin` and `version.json`, keep "Set as the latest release" ticked,
    Publish. Not a draft or pre-release: the board only looks at the latest release.
 4. The board finds it at its next check (start-up, the 04:00 clock sync, or "Check for update"). Mochi
    reminds you every hour until it is installed.
+
+### How the board updates
+- **Checking.** Every Wi-Fi session also asks GitHub for `releases/latest/download/version.json`:
+  the start-up session, the daily 04:00 clock sync, "Sync now", and "Check for update" on the
+  Settings page "Updates" (the fourth page). The page shows the running version, its build date, the
+  result of the last check and one button.
+- **Installing** happens only when you tap "Install x.y.z". Mochi needs at least 30 % battery or a
+  charger; the pet is saved first. The "Updating..." screen shows the download; nothing else can be
+  done meanwhile. The file is `releases/download/vX.Y.Z/monster_pet.bin`: it must carry the version
+  `version.json` named and a signature from the same key, or it is thrown away and Mochi keeps the
+  old firmware. On success Mochi restarts into the new firmware ("Updated to x.y.z!").
+- **Trial run.** A new firmware must run for 30 s; a crash or reset before that brings the old one
+  back at the next start. The Updates page then says so, and Mochi doesn't remind you of that version.
+- **Reminders.** While an update waits, Mochi tells you once an hour (not at night, in a game or over
+  a menu; with the screen off, soon after it comes on).
+- The repository is the Kconfig option `PET_OTA_REPO_URL` ("Monster Pet" menu); a fork sets its own.
 
 ### Signing
 - One RSA-3072 key, `keys/mochi_signing_key.pem`. It is git-ignored and lives only on the owner's PC;
@@ -107,12 +129,13 @@ python3 ui_sim/contact_sheet.py sheet.png f_*.png    # tile frames into one imag
 
 ## Pet logic: host tests and simulator
 
-The pure-C modules (`pet/`, `input/gesture.c`, `input/motion*.c`, `game/`) have tests that run on
+The pure-C modules (`pet/`, `input/gesture.c`, `input/motion*.c`, `game/`, `audio/sfx_synth.c`,
+`ota/ota_version.c`) have tests that run on
 the PC (Unity is taken from ESP-IDF):
 ```
 cmake -S tests/pet_host -B tests/pet_host/build -G Ninja
 cmake --build tests/pet_host/build
-for t in pet_tests gesture_tests motion_cal_tests motion_tests snack_game_tests; do tests/pet_host/build/$t | tail -1; done
+for t in pet_tests gesture_tests motion_cal_tests motion_tests snack_game_tests sfx_tests ota_version_tests; do tests/pet_host/build/$t | tail -1; done
 ```
 `sim/pet_sim.py` mirrors the C model and reads its numbers from `pet_tuning.h`:
 ```

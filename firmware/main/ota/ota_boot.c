@@ -2,6 +2,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <string.h>
 
 #include "esp_app_desc.h"
 #include "esp_log.h"
@@ -13,8 +14,10 @@ static const char *TAG = "ota_boot";
 #define TRIAL_MS 30000   /* running time before a new firmware counts as good (PLAN.md Phase 8b) */
 #define RETRY_MS 10000
 
-/* Set by app_main (ota_boot_init), read by the pet task (ota_boot_tick). */
+/* Set by app_main (ota_boot_init), read by the pet task (ota_boot_tick and the queries). */
 static volatile bool s_on_trial;
+static volatile bool s_new;              /* this start is the first run of an update */
+static char s_bad_version[32];           /* an update that didn't confirm itself ("" = none) */
 static int64_t s_next_try_us;
 
 static const char *state_name(esp_ota_img_states_t s)
@@ -46,11 +49,13 @@ void ota_boot_init(void)
     esp_app_desc_t bad_app;
     if (bad != NULL && esp_ota_get_partition_description(bad, &bad_app) == ESP_OK) {
         ESP_LOGW(TAG, "firmware %s in slot %s did not confirm itself: rolled back", bad_app.version, bad->label);
+        strlcpy(s_bad_version, bad_app.version, sizeof(s_bad_version));
     }
 
     if (has_state && st == ESP_OTA_IMG_PENDING_VERIFY) {
         s_next_try_us = (int64_t)TRIAL_MS * 1000;
         s_on_trial = true;
+        s_new = true;
         ESP_LOGI(TAG, "new firmware on trial: confirmed after %d s of running", TRIAL_MS / 1000);
     }
 }
@@ -73,4 +78,14 @@ void ota_boot_tick(void)
         ESP_LOGE(TAG, "confirming the firmware failed (%s): retry in %d s", esp_err_to_name(err),
                  RETRY_MS / 1000);
     }
+}
+
+bool ota_boot_just_updated(void)
+{
+    return s_new;
+}
+
+const char *ota_boot_rolled_back(void)
+{
+    return s_bad_version;
 }

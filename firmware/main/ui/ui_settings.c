@@ -3,7 +3,7 @@
 
 #include <string.h>
 
-/* Settings: three pages over the face. Like the menu (ui_menu.c), nothing full-screen ever moves
+/* Settings: four pages over the face. Like the menu (ui_menu.c), nothing full-screen ever moves
  * (owner, 2026-12-08: the scrolling tileview felt choppy at the panel's frame rate). The panel
  * appears at once; its buttons pop in (soft 3D buttons that squish when pressed) and its sliders
  * grow in; titles and text appear at once. Pages switch on a left/right swipe without scrolling,
@@ -19,8 +19,8 @@
 #define DARK     0x15171F
 #define DOT_OFF  0x4A4F6B
 
-#define PAGES    3
-#define MAX_ITEMS 12
+#define PAGES    4
+#define MAX_ITEMS 14
 #define NO_PAGE  (-1)          /* overlay buttons (setup, confirmation): squish, no pop-in */
 
 #define LIP          4
@@ -48,7 +48,10 @@ typedef struct {
 static ui_settings_cb_t s_cb;
 static lv_obj_t *s_panel, *s_page[PAGES], *s_pill, *s_setup, *s_confirm;
 static lv_obj_t *s_wifi, *s_clock, *s_date, *s_zone, *s_vol, *s_vol_val, *s_bright, *s_bright_val, *s_setup_text;
+static lv_obj_t *s_version, *s_built, *s_update;
 static item_t s_items[MAX_ITEMS];
+static item_t *s_upd_btn;
+static ui_update_button_t s_upd_mode = UI_UPD_CHECK;
 static int s_n_items;
 static int s_cur;
 static bool s_open;
@@ -214,6 +217,13 @@ static void on_wifi_cancel(lv_event_t *e) { (void)e; emit(UI_SET_WIFI_CANCEL, 0)
 static void on_tz_prev(lv_event_t *e)     { (void)e; emit(UI_SET_TZ_PREV, 0); }
 static void on_tz_next(lv_event_t *e)     { (void)e; emit(UI_SET_TZ_NEXT, 0); }
 static void on_reset(lv_event_t *e)       { (void)e; lv_obj_set_hidden(s_confirm, false); }
+static void on_update(lv_event_t *e)
+{
+    (void)e;
+    if (s_upd_mode != UI_UPD_BUSY) {
+        emit(UI_SET_UPDATE, 0);
+    }
+}
 static void on_reset_no(lv_event_t *e)    { (void)e; lv_obj_set_hidden(s_confirm, true); }
 static void on_reset_yes(lv_event_t *e)
 {
@@ -300,6 +310,17 @@ static lv_obj_t *button(lv_obj_t *parent, int page, const char *text, const lv_f
     lv_obj_add_event_cb(root, on_press, LV_EVENT_PRESS_LOST, it);
     item_apply(it);
     return root;
+}
+
+/* New text and colours for an existing button (the Updates button changes with the state). */
+static void button_restyle(item_t *it, const char *text, uint32_t bg, uint32_t fg)
+{
+    if (strcmp(lv_label_get_text(it->label), text) != 0) {
+        lv_label_set_text(it->label, text);
+    }
+    lv_obj_set_style_bg_color(it->base, lv_color_hex(darker(bg)), 0);
+    lv_obj_set_style_bg_color(it->face, lv_color_hex(bg), 0);
+    lv_obj_set_style_text_color(it->label, lv_color_hex(fg), 0);
 }
 
 static lv_obj_t *slider(lv_obj_t *parent, int page, int y, int min, int max, lv_obj_t **value_label)
@@ -395,6 +416,24 @@ static void page_pet(lv_obj_t *t)
     lv_obj_add_event_cb(r, on_reset, LV_EVENT_CLICKED, NULL);
 }
 
+static void page_updates(lv_obj_t *t)
+{
+    title(t, "Updates");
+    s_version = label(t, &lv_font_montserrat_28, TEXT, "");
+    lv_obj_align(s_version, LV_ALIGN_TOP_MID, 0, 40);
+    s_built = label(t, &lv_font_montserrat_14, DIM, "");
+    lv_obj_align(s_built, LV_ALIGN_TOP_MID, 0, 74);
+    s_update = label(t, &lv_font_montserrat_14, TEXT, "");
+    lv_obj_set_width(s_update, 216);
+    lv_label_set_long_mode(s_update, LV_LABEL_LONG_DOT);
+    lv_obj_set_height(s_update, 3 * 17);
+    lv_obj_set_style_text_align(s_update, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_align(s_update, LV_ALIGN_TOP_MID, 0, 102);
+    lv_obj_t *b = button(t, 3, "Check for update", &lv_font_montserrat_20, BTN, ACCENT, 20, 160, 200, 48);
+    lv_obj_add_event_cb(b, on_update, LV_EVENT_CLICKED, NULL);
+    s_upd_btn = &s_items[s_n_items - 1];
+}
+
 /* ------------------------------------------------------------------ create */
 
 void ui_settings_create(ui_settings_cb_t cb)
@@ -415,6 +454,7 @@ void ui_settings_create(ui_settings_cb_t cb)
     page_wifi_time(s_page[0]);
     page_sound_screen(s_page[1]);
     page_pet(s_page[2]);
+    page_updates(s_page[3]);
 
     /* Page dots, and a pill that slides to the current one */
     lv_obj_t *dots = lv_obj_create(s_panel);
@@ -481,6 +521,16 @@ void ui_settings_show(const ui_settings_data_t *d)
         lv_label_set_text(s_date, d->date);
         if (strcmp(lv_label_get_text(s_zone), d->zone) != 0) {
             lv_label_set_text(s_zone, d->zone);   /* only on change: restarting the scroll looks jumpy */
+        }
+        lv_label_set_text(s_version, d->version != NULL ? d->version : "");
+        lv_label_set_text_fmt(s_built, "built %s", d->built != NULL ? d->built : "?");
+        lv_label_set_text(s_update, d->update != NULL ? d->update : "");
+        s_upd_mode = d->update_button;
+        const char *bt = d->update_button_text != NULL ? d->update_button_text : "";
+        switch (d->update_button) {
+        case UI_UPD_INSTALL: button_restyle(s_upd_btn, bt, ACCENT, DARK); break;
+        case UI_UPD_BUSY:    button_restyle(s_upd_btn, bt, BTN, DIM); break;
+        default:             button_restyle(s_upd_btn, "Check for update", BTN, ACCENT); break;
         }
         if (!s_dragging) {
             lv_slider_set_value(s_vol, d->volume, LV_ANIM_OFF);
