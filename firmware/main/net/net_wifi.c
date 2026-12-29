@@ -250,6 +250,25 @@ int net_wifi_scan_results(char ssids[][33], int max)
     return n;
 }
 
+/* Erase the saved network (NVS "wifi"): no session tries it any more. */
+static void forget(void)
+{
+    nvs_handle_t h;
+    esp_err_t err = nvs_open("wifi", NVS_READWRITE, &h);
+    if (err == ESP_OK) {
+        err = nvs_erase_all(h);
+        if (err == ESP_OK) {
+            err = nvs_commit(h);
+        }
+        nvs_close(h);
+    }
+    if (err == ESP_OK) {
+        ESP_LOGI(TAG, "saved network forgotten");
+    } else {
+        ESP_LOGE(TAG, "forget network: %s", esp_err_to_name(err));
+    }
+}
+
 esp_err_t net_wifi_setup_start(void)
 {
     if (s_state == NET_SETUP_MODE) {
@@ -261,6 +280,7 @@ esp_err_t net_wifi_setup_start(void)
         esp_timer_stop(s_session_timer);
         esp_wifi_disconnect();
     }
+    forget();   /* owner, 2026-12-29: a network that is gone isn't tried again after Cancel */
     set_state(NET_SETUP_MODE);
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_APSTA));
     radio(true);

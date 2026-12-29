@@ -195,6 +195,8 @@ The board doesn't light-sleep while a session runs (`POWER_BLOCK_NET`).
 | After saving a network in the setup page | Right away |
 
 Setup mode (the "Mochi-Setup" network) turns the radio on for as long as the setup screen is open.
+Pressing **Set up Wi-Fi** forgets the saved network first. If setup is cancelled without saving a
+new one, the state is `Not set up` and no session runs until a network is saved.
 
 ### 4.3 Drift
 Each sync logs how far the board's clock was off, e.g.

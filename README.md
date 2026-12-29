@@ -190,6 +190,8 @@ scale and are ignored). The hardware test (`PET_HW_TEST`) still uses the full ba
 The radio is off except for ~6 s sync sessions: at boot, daily at 04:00 (if that fails, once more
 24 h after the last good sync), every hour while the clock isn't set, and on Settings → **Sync now**.
 No retrying in between. Each sync logs the clock drift. Details: `docs/battery_improv.md` section 4.
+Settings → **Set up Wi-Fi** forgets the saved network first, so an old one isn't tried again, even
+if setup is cancelled.
 
 ### Always
 - CPU frequency scaling: 240 MHz while a frame or a sound is rendered (or Wi-Fi needs it),

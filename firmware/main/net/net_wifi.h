@@ -38,6 +38,7 @@ void net_wifi_sync_done(void);                       /* clock synced (and update
 void net_wifi_session_keep(void);
 bool net_wifi_busy(void);                            /* session or setup mode: radio on */
 
+/* Forgets the saved network first: after Cancel (no new one saved) the state is NET_NOT_SET_UP. */
 esp_err_t net_wifi_setup_start(void);
 void net_wifi_setup_stop(void);                      /* radio off, then a sync with the saved network */
 
