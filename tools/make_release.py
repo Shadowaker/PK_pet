@@ -334,6 +334,12 @@ def main():
                     help="allow uncommitted changes in firmware/ (test builds, never to be published)")
     args = ap.parse_args()
 
+    # Both come from the ESP-IDF shell; check now rather than after the GitHub checks.
+    missing = [t for t in (["espsecure.py"] if args.no_build else ["idf.py", "espsecure.py"])
+               if shutil.which(t) is None]
+    if missing:
+        die(f"{' and '.join(missing)} not found: run this in an ESP-IDF shell (. ~/esp/esp-idf/export.sh)")
+
     print("Checking the version and the repository")
     version = read_version_txt()
     ok(f"version.txt: {version}")
